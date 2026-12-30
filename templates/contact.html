@@ -1,0 +1,770 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Contact — ORM Workbench</title>
+<meta name="description" content="Contact ORM Workbench to report bugs, request features, share feedback, or send general inquiries.">
+{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect x='2' y='2' width='30' height='30' rx='7' fill='%23050a0f'/%3E%3Cpath d='M17 6 L28 17 L17 28 L6 17 Z' fill='none' stroke='%2300f5ff' stroke-width='2'/%3E%3Cpath d='M14.5 11 L21 17 L14.5 23' fill='none' stroke='%2300ff9f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='17' cy='17' r='2.6' fill='%2300f5ff'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+{% include "partials/adsense_head.html" %}
+<script>
+(function() {
+  const savedTheme = localStorage.getItem('orm-studio-theme') || localStorage.getItem('orm-workbench-theme');
+  if (savedTheme === 'light') {
+    document.documentElement.classList.add('light-theme');
+  }
+})();
+</script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --neon-cyan:    #00f5ff;
+  --neon-green:   #00ff9f;
+  --neon-blue:    #0080ff;
+  --neon-violet:  #7b5ea7;
+  --bg-void:      #050a0f;
+  --bg-panel:     #07111c;
+  --bg-surface:   #0c1825;
+  --bg-elevated:  #0f1f30;
+  --border-glow:  rgba(0,245,255,0.18);
+  --border-dim:   rgba(0,245,255,0.07);
+  --text-bright:  #c8eaf5;
+  --text-mid:     #6aa8bf;
+  --text-dim:     #4a6e82;
+  --beam-color:   rgba(0,245,255,0.85);
+  --beam-green:   rgba(0,255,159,0.7);
+  --error-bg:     rgba(255,77,109,0.10);
+  --error-border: rgba(255,77,109,0.45);
+  --error-text:   #ff8fa3;
+  --ok-bg:        rgba(0,255,159,0.09);
+  --ok-border:    rgba(0,255,159,0.40);
+  --ok-text:      #00ff9f;
+}
+
+.light-theme {
+  --bg-void:      #f1f5f9;
+  --bg-panel:     #ffffff;
+  --bg-surface:   #f8fafc;
+  --bg-elevated:  #f1f5f9;
+  --border-glow:  rgba(14, 165, 233, 0.25);
+  --border-dim:   rgba(14, 165, 233, 0.14);
+  --text-bright:  #0f172a;
+  --text-mid:     #475569;
+  --text-dim:     #64748b;
+  --neon-cyan:    #0ea5e9;
+  --neon-green:   #10b981;
+  --neon-blue:    #3b82f6;
+  --beam-color:   rgba(14, 165, 233, 0.6);
+  --beam-green:   rgba(16, 185, 129, 0.5);
+  --error-bg:     rgba(239, 68, 68, 0.08);
+  --error-border: rgba(220, 38, 38, 0.35);
+  --error-text:   #b91c1c;
+  --ok-bg:        rgba(16, 185, 129, 0.10);
+  --ok-border:    rgba(16, 185, 129, 0.40);
+  --ok-text:      #047857;
+}
+
+html, body {
+  min-height: 100%;
+  font-family: 'JetBrains Mono', monospace;
+  background: var(--bg-void);
+  color: var(--text-bright);
+}
+
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: var(--bg-panel); }
+::-webkit-scrollbar-thumb { background: rgba(0,245,255,0.22); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0,245,255,0.45); }
+
+body::after {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9998;
+  background-image:
+    linear-gradient(rgba(0,245,255,0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,245,255,0.018) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+/* Navbar (matching compiler.html & documentation.html) */
+nav.orm-nav {
+  height: 54px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-glow);
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  box-shadow: 0 2px 32px rgba(0,0,0,0.6), 0 1px 0 rgba(0,245,255,0.07);
+  gap: 8px;
+  overflow: hidden;
+}
+.light-theme nav.orm-nav {
+  box-shadow: 0 2px 16px rgba(15,23,42,0.08);
+}
+nav.orm-nav::after {
+  content: '';
+  position: absolute; bottom: -1px; left: 0;
+  height: 1px; width: 120px;
+  background: linear-gradient(90deg, transparent, var(--neon-cyan), var(--neon-green), transparent);
+  animation: nav-beam 3.5s linear infinite;
+}
+@keyframes nav-beam {
+  0%   { left: -140px; opacity: 0; }
+  10%  { opacity: 1; }
+  90%  { opacity: 1; }
+  100% { left: 100%; opacity: 0; }
+}
+
+.orm-logo {
+  display: flex; align-items: center; gap: 9px;
+  text-decoration: none; flex-shrink: 0; user-select: none;
+}
+.orm-logo-icon { width: 30px; height: 30px; flex-shrink: 0; }
+.orm-logo-icon svg {
+  width: 30px; height: 30px;
+  filter: drop-shadow(0 0 7px rgba(0,245,255,0.8));
+}
+.orm-logo-label { display: flex; flex-direction: column; }
+.orm-logo-text {
+  font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 17px;
+  letter-spacing: 2.5px;
+  background: linear-gradient(90deg, var(--neon-cyan) 0%, var(--neon-green) 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  text-transform: uppercase; line-height: 1.1;
+}
+.orm-logo-sub {
+  font-family: 'Rajdhani', sans-serif; font-size: 9px;
+  letter-spacing: 3px; color: var(--text-dim);
+  text-transform: uppercase; font-weight: 500; line-height: 1;
+}
+
+.orm-nav-links {
+  display: flex; align-items: center; gap: 6px;
+  margin-left: 18px; flex-shrink: 0;
+}
+.orm-nav-link {
+  font-family: 'Rajdhani', sans-serif; font-weight: 700;
+  font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase;
+  color: var(--text-mid); text-decoration: none;
+  padding: 7px 14px; border-radius: 5px;
+  border: 1px solid transparent;
+  transition: all 0.2s;
+}
+.orm-nav-link:hover {
+  color: var(--text-bright); border-color: var(--border-dim);
+  background: rgba(0,245,255,0.04);
+}
+.orm-nav-link.active {
+  color: var(--neon-cyan); border-color: rgba(0,245,255,0.35);
+  background: rgba(0,245,255,0.08);
+  box-shadow: 0 0 10px rgba(0,245,255,0.15);
+}
+
+.orm-nav-spacer { flex: 1; }
+
+.theme-toggle {
+  background: rgba(0,245,255,0.05);
+  border: 1px solid var(--border-dim);
+  border-radius: 6px;
+  width: 32px; height: 32px;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: all 0.2s;
+  color: var(--text-mid); flex-shrink: 0;
+}
+.theme-toggle:hover {
+  background: rgba(0,245,255,0.1);
+  border-color: var(--neon-cyan);
+  color: var(--neon-cyan);
+  box-shadow: 0 0 10px rgba(0,245,255,0.2);
+}
+.theme-toggle svg { width: 16px; height: 16px; }
+.theme-toggle .sun { display: none; }
+.theme-toggle .moon { display: block; }
+.light-theme .theme-toggle .sun { display: block; }
+.light-theme .theme-toggle .moon { display: none; }
+
+/* Main layout */
+.contact-main {
+  position: relative;
+  z-index: 1;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 40px 20px 64px;
+}
+
+.contact-header {
+  margin-bottom: 24px;
+}
+.contact-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--neon-green);
+  background: rgba(0,255,159,0.07);
+  border: 1px solid rgba(0,255,159,0.25);
+  border-radius: 999px;
+  padding: 4px 12px;
+  margin-bottom: 14px;
+}
+.contact-title {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: clamp(26px, 4vw, 34px);
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--neon-cyan);
+  line-height: 1.2;
+  margin-bottom: 10px;
+}
+.contact-subtitle {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-mid);
+  max-width: 660px;
+}
+.contact-direct {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.contact-direct a {
+  color: var(--neon-cyan);
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(0,245,255,0.4);
+}
+.contact-direct a:hover {
+  color: var(--neon-green);
+  border-bottom-color: var(--neon-green);
+}
+
+/* Card */
+.contact-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-glow);
+  border-radius: 10px;
+  padding: 28px;
+  box-shadow: 0 10px 40px rgba(0,0,0,0.45), 0 0 24px rgba(0,245,255,0.04);
+}
+.light-theme .contact-card {
+  box-shadow: 0 8px 28px rgba(15,23,42,0.08);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.form-group.full {
+  grid-column: 1 / -1;
+}
+.form-label {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--text-bright);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.required-star {
+  color: var(--neon-green);
+  margin-left: 3px;
+}
+.char-counter {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--text-dim);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.form-control {
+  width: 100%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-glow);
+  border-radius: 6px;
+  color: var(--text-bright);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  padding: 11px 13px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+.form-control::placeholder {
+  color: var(--text-dim);
+}
+.form-control:focus {
+  border-color: var(--neon-cyan);
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 2px rgba(0,245,255,0.14);
+}
+.form-control.is-invalid {
+  border-color: var(--error-border);
+  box-shadow: 0 0 0 2px rgba(255,77,109,0.12);
+}
+textarea.form-control {
+  min-height: 150px;
+  resize: vertical;
+  line-height: 1.6;
+}
+select.form-control {
+  cursor: pointer;
+}
+select.form-control option {
+  background: var(--bg-panel);
+  color: var(--text-bright);
+}
+
+.field-error {
+  font-size: 11px;
+  color: var(--error-text);
+  min-height: 14px;
+}
+
+/* Honeypot hidden from human users */
+.hp-field {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.form-status {
+  display: none;
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  border: 1px solid transparent;
+}
+.form-status.show { display: block; }
+.form-status.success {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
+}
+.form-status.error {
+  background: var(--error-bg);
+  border-color: var(--error-border);
+  color: var(--error-text);
+}
+
+.form-actions {
+  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.form-note {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 180px;
+  padding: 11px 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(0,245,255,0.45);
+  background: linear-gradient(90deg, rgba(0,245,255,0.14), rgba(0,255,159,0.12));
+  color: var(--neon-cyan);
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.submit-btn:hover:not(:disabled) {
+  border-color: var(--neon-cyan);
+  background: linear-gradient(90deg, rgba(0,245,255,0.22), rgba(0,255,159,0.2));
+  box-shadow: 0 0 18px rgba(0,245,255,0.22);
+  transform: translateY(-1px);
+}
+.submit-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(0,245,255,0.3);
+  border-top-color: var(--neon-cyan);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  display: none;
+}
+.submit-btn.loading .spinner { display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+footer.orm-footer {
+  position: relative; z-index: 1;
+  background: var(--bg-panel); border-top: 1px solid var(--border-glow);
+  padding: 18px 20px;
+}
+.orm-footer-inner {
+  max-width: 1100px; margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; flex-wrap: wrap;
+}
+.orm-footer-copy { font-size: 11px; color: var(--text-dim); }
+nav.orm-footer-links { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+nav.orm-footer-links a {
+  font-family: 'Rajdhani', sans-serif; font-size: 12px; font-weight: 700;
+  letter-spacing: 1px; text-transform: uppercase; color: var(--text-mid);
+  text-decoration: none; transition: color 0.2s;
+}
+nav.orm-footer-links a:hover { color: var(--neon-cyan); }
+
+@media (max-width: 640px) {
+  nav.orm-nav { padding: 0 10px; gap: 4px; }
+  .orm-logo-sub { display: none; }
+  .orm-logo-text { font-size: 14px; letter-spacing: 1.5px; }
+  .orm-nav-links { margin-left: 8px; gap: 2px; }
+  .orm-nav-link { padding: 6px 8px; font-size: 11px; letter-spacing: 1px; }
+  .contact-main { padding: 24px 14px 48px; }
+  .contact-card { padding: 18px; }
+  .form-grid { grid-template-columns: 1fr; gap: 14px; }
+  .form-actions { flex-direction: column; align-items: stretch; }
+  .submit-btn { width: 100%; }
+}
+</style>
+</head>
+<body>
+
+<nav class="orm-nav">
+  <a href="{% url 'compiler' %}" class="orm-logo">
+    <div class="orm-logo-icon">
+      <svg viewBox="0 0 34 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="2" y="2" width="30" height="30" rx="7" fill="#050a0f"/>
+        <path d="M17 6 L28 17 L17 28 L6 17 Z" fill="none" stroke="#00f5ff" stroke-width="2"/>
+        <path d="M14.5 11 L21 17 L14.5 23" fill="none" stroke="#00ff9f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="17" cy="17" r="2.6" fill="#00f5ff"/>
+      </svg>
+    </div>
+    <div class="orm-logo-label">
+      <span class="orm-logo-text">ORM Workbench</span>
+      <span class="orm-logo-sub">Django &middot; Console</span>
+    </div>
+  </a>
+
+  <div class="orm-nav-links">
+    <a href="{% url 'compiler' %}" class="orm-nav-link"><span class="link-text">Console</span></a>
+    <a href="{% url 'documentation' %}" class="orm-nav-link"><span class="link-text">Documents</span></a>
+    <a href="{% url 'about' %}" class="orm-nav-link"><span class="link-text">About</span></a>
+    <a href="{% url 'contact' %}" class="orm-nav-link active"><span class="link-text">Contact</span></a>
+  </div>
+
+  <div class="orm-nav-spacer"></div>
+
+  <button class="theme-toggle" id="themeToggle" type="button" title="Toggle Theme" aria-label="Toggle Theme">
+    <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+    <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+  </button>
+</nav>
+
+<main class="contact-main">
+  <header class="contact-header">
+    <div class="contact-badge">$ Support &amp; Feedback</div>
+    <h1 class="contact-title">Found an issue or have feedback? Contact us!</h1>
+    <p class="contact-subtitle">
+      We'd love to hear from you. Report bugs, share suggestions, request features,
+      or send us general feedback to help improve ORM Workbench.
+    </p>
+    <p class="contact-direct">
+      Direct email: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>
+    </p>
+  </header>
+
+  <section class="contact-card">
+    <div id="formStatus" class="form-status" role="status" aria-live="polite"></div>
+
+    <form id="contactForm" method="post" action="{% url 'contact_submit' %}" novalidate>
+      {% csrf_token %}
+
+      <div class="hp-field" aria-hidden="true">
+        <label for="website">Website</label>
+        <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+      </div>
+
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label" for="name">
+            <span>Name<span class="required-star">*</span></span>
+          </label>
+          <input
+            type="text"
+            id="name"
+            name="name"
+            class="form-control"
+            placeholder="Your full name"
+            maxlength="{{ max_name_length }}"
+            required
+          >
+          <span class="field-error" data-error-for="name"></span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="email">
+            <span>Email Address<span class="required-star">*</span></span>
+          </label>
+          <input
+            type="email"
+            id="email"
+            name="email"
+            class="form-control"
+            placeholder="you@example.com"
+            maxlength="{{ max_email_length }}"
+            required
+          >
+          <span class="field-error" data-error-for="email"></span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="subject">
+            <span>Subject<span class="required-star">*</span></span>
+          </label>
+          <input
+            type="text"
+            id="subject"
+            name="subject"
+            class="form-control"
+            placeholder="Brief summary of your message"
+            maxlength="{{ max_subject_length }}"
+            required
+          >
+          <span class="field-error" data-error-for="subject"></span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="category">
+            <span>Category<span class="required-star">*</span></span>
+          </label>
+          <select id="category" name="category" class="form-control" required>
+            <option value="">Select a category...</option>
+            {% for cat in categories %}
+            <option value="{{ cat }}">{{ cat }}</option>
+            {% endfor %}
+          </select>
+          <span class="field-error" data-error-for="category"></span>
+        </div>
+
+        <div class="form-group full">
+          <label class="form-label" for="message">
+            <span>Message<span class="required-star">*</span></span>
+            <span class="char-counter" id="messageCounter">0 / {{ max_message_length }}</span>
+          </label>
+          <textarea
+            id="message"
+            name="message"
+            class="form-control"
+            placeholder="Describe the issue, feature request, or feedback in detail..."
+            maxlength="{{ max_message_length }}"
+            required
+          ></textarea>
+          <span class="field-error" data-error-for="message"></span>
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <span class="form-note">All fields marked * are required.</span>
+        <button type="submit" id="submitBtn" class="submit-btn">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="submitBtnText">Send Message</span>
+        </button>
+      </div>
+    </form>
+  </section>
+</main>
+
+{% include "partials/footer.html" %}
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const themeToggle = document.getElementById('themeToggle');
+  themeToggle.addEventListener('click', () => {
+    const isLight = document.documentElement.classList.toggle('light-theme');
+    localStorage.setItem('orm-studio-theme', isLight ? 'light' : 'dark');
+    localStorage.setItem('orm-workbench-theme', isLight ? 'light' : 'dark');
+  });
+
+  const form = document.getElementById('contactForm');
+  const submitBtn = document.getElementById('submitBtn');
+  const submitBtnText = document.getElementById('submitBtnText');
+  const statusEl = document.getElementById('formStatus');
+  const messageInput = document.getElementById('message');
+  const messageCounter = document.getElementById('messageCounter');
+
+  const maxLengths = {
+    name: {{ max_name_length }},
+    email: {{ max_email_length }},
+    subject: {{ max_subject_length }},
+    message: {{ max_message_length }}
+  };
+  let isSubmitting = false;
+
+  function updateCounter() {
+    messageCounter.textContent = `${messageInput.value.length} / ${maxLengths.message}`;
+  }
+  messageInput.addEventListener('input', updateCounter);
+  updateCounter();
+
+  function getCsrfToken() {
+    const input = form.querySelector('input[name="csrfmiddlewaretoken"]');
+    if (input && input.value) return input.value;
+    const match = document.cookie.match(/csrftoken=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  function showStatus(type, text) {
+    statusEl.className = `form-status show ${type}`;
+    statusEl.textContent = text;
+  }
+
+  function clearStatus() {
+    statusEl.className = 'form-status';
+    statusEl.textContent = '';
+  }
+
+  function clearErrors() {
+    form.querySelectorAll('.field-error').forEach(el => { el.textContent = ''; });
+    form.querySelectorAll('.form-control').forEach(el => { el.classList.remove('is-invalid'); });
+  }
+
+  function setFieldError(field, msg) {
+    const errEl = form.querySelector(`[data-error-for="${field}"]`);
+    const inputEl = document.getElementById(field);
+    if (errEl) errEl.textContent = msg;
+    if (inputEl) inputEl.classList.add('is-invalid');
+  }
+
+  function validateClient(payload) {
+    const errors = {};
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!payload.name) {
+      errors.name = 'Name is required.';
+    } else if (payload.name.length > maxLengths.name) {
+      errors.name = `Name must be ${maxLengths.name} characters or fewer.`;
+    }
+
+    if (!payload.email) {
+      errors.email = 'Email address is required.';
+    } else if (!emailPattern.test(payload.email) || payload.email.length > maxLengths.email) {
+      errors.email = 'Please enter a valid email address.';
+    }
+
+    if (!payload.subject) {
+      errors.subject = 'Subject is required.';
+    } else if (payload.subject.length > maxLengths.subject) {
+      errors.subject = `Subject must be ${maxLengths.subject} characters or fewer.`;
+    }
+
+    if (!payload.category) {
+      errors.category = 'Please select a category.';
+    }
+
+    if (!payload.message) {
+      errors.message = 'Message is required.';
+    } else if (payload.message.length > maxLengths.message) {
+      errors.message = `Message must be ${maxLengths.message} characters or fewer.`;
+    }
+
+    return errors;
+  }
+
+  function setLoading(loading) {
+    isSubmitting = loading;
+    submitBtn.disabled = loading;
+    submitBtn.classList.toggle('loading', loading);
+    submitBtnText.textContent = loading ? 'Sending...' : 'Send Message';
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    clearStatus();
+    clearErrors();
+
+    const payload = {
+      name: document.getElementById('name').value.trim(),
+      email: document.getElementById('email').value.trim(),
+      subject: document.getElementById('subject').value.trim(),
+      category: document.getElementById('category').value.trim(),
+      message: messageInput.value.trim(),
+      website: document.getElementById('website').value
+    };
+
+    const clientErrors = validateClient(payload);
+    if (Object.keys(clientErrors).length > 0) {
+      Object.entries(clientErrors).forEach(([field, msg]) => setFieldError(field, msg));
+      showStatus('error', 'Please fix the highlighted fields and try again.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCsrfToken()
+        },
+        body: JSON.stringify(payload)
+      });
+
+      let data = {};
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        data = await response.json();
+      }
+
+      if (response.ok && data.status === 'success') {
+        showStatus('success', data.message || 'Thank you! Your message has been sent successfully.');
+        form.reset();
+        updateCounter();
+      } else {
+        if (data.errors && typeof data.errors === 'object') {
+          Object.entries(data.errors).forEach(([field, msg]) => setFieldError(field, msg));
+        }
+        showStatus('error', data.message || 'Could not send your message. Please try again.');
+      }
+    } catch (err) {
+      showStatus('error', 'Network error while sending your message. Please check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
+  });
+});
+</script>
+</body>
+</html>
+

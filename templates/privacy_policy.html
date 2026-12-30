@@ -1,0 +1,155 @@
+{% extends "base_page.html" %}
+
+{% block title %}Privacy Policy — ORM Workbench{% endblock %}
+{% block meta_description %}Read the ORM Workbench Privacy Policy covering session databases, contact form submissions, cookies, security practices, and future advertising notices.{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div class="page-badge">$ Legal &amp; Privacy</div>
+  <h1 class="page-title">Privacy Policy</h1>
+  <p class="page-subtitle">
+    How ORM Workbench handles session data, contact form submissions, cookies,
+    and technical information when you use the website.
+  </p>
+  <p class="page-meta">Last updated: December 30, 2026</p>
+</header>
+
+<article class="content-card">
+  <section class="content-section">
+    <h2>1. Introduction</h2>
+    <p>
+      This Privacy Policy describes how ORM Workbench collects, uses, stores, and
+      protects information when you visit and use our website and interactive Django
+      ORM playground. By using ORM Workbench, you acknowledge the practices described
+      on this page.
+    </p>
+  </section>
+
+  <section class="content-section">
+    <h2>2. Information We Collect</h2>
+    <ul>
+      <li><strong>Session and playground data:</strong> When you use the ORM console, Django creates a browser session identifier so your playground state is isolated. Custom model definitions, sample records, and changes you make are stored in your session's temporary SQLite database.</li>
+      <li><strong>Contact form information:</strong> If you submit the Contact form, we collect the name, email address, subject, category, and message you provide.</li>
+      <li><strong>Technical and request data:</strong> Standard server logs and basic request details (such as IP address used temporarily for contact-form rate limiting) may be processed to operate and protect the service.</li>
+    </ul>
+    <p>
+      ORM Workbench does not require user registration or account creation, and you
+      should not enter passwords, personal data, or confidential information into the
+      ORM playground.
+    </p>
+  </section>
+
+  <section class="content-section">
+    <h2>3. Contact Form Information</h2>
+    <p>
+      Information submitted through the <a href="{% url 'contact' %}">Contact page</a>
+      is validated on the server and emailed to <code>{{ contact_email }}</code> using
+      the configured email delivery backend. Your email address is set as the
+      <code>Reply-To</code> header solely so we can respond to your inquiry, bug report,
+      or feedback. We do not sell or share contact form submissions for marketing.
+    </p>
+  </section>
+
+  <section class="content-section">
+    <h2>4. How Information Is Used</h2>
+    <ul>
+      <li>To provide isolated ORM playground sessions and preserve your work while your session is active.</li>
+      <li>To reset or clean up expired session databases automatically.</li>
+      <li>To respond to bug reports, feature requests, feedback, and inquiries submitted through the Contact form.</li>
+      <li>To protect the website against abuse, spam, and excessive requests (for example, through temporary rate limiting).</li>
+      <li>To maintain reliability, diagnose technical errors, and improve ORM Workbench.</li>
+    </ul>
+  </section>
+
+  <section class="content-section">
+    <h2>5. Data Storage and Retention</h2>
+    <ul>
+      <li><strong>Session databases:</strong> Each session's SQLite database is stored on the server until you reset your session or until the Django session expires and is removed by our cleanup job.</li>
+      <li><strong>Rate-limiting counters:</strong> Temporary IP-derived hashes are kept in server cache only for the configured rate-limiting window (default: 1 hour).</li>
+      <li><strong>Contact messages:</strong> Emails sent via the Contact form are retained in the project's email inbox as long as needed to handle your request and maintain support history.</li>
+      <li><strong>Browser preferences:</strong> Your dark/light theme preference is stored locally in your browser via <code>localStorage</code> and is not sent to the server.</li>
+    </ul>
+  </section>
+
+  <section class="content-section">
+    <h2>6. Cookies and Similar Technologies</h2>
+    <p>ORM Workbench currently uses only essential cookies and local browser storage:</p>
+    <ul>
+      <li><strong>Session cookie (<code>sessionid</code>):</strong> Essential to connect your browser to your isolated ORM playground database.</li>
+      <li><strong>CSRF cookie (<code>csrftoken</code>):</strong> Essential to protect POST forms and API requests against cross-site request forgery.</li>
+      <li><strong><code>localStorage</code>:</strong> Stores your selected color theme (dark or light).</li>
+    </ul>
+  </section>
+
+  <section class="content-section">
+    <h2>7. Third-Party Services</h2>
+    <p>Depending on deployment configuration, ORM Workbench relies on the following third-party services:</p>
+    <ul>
+      <li><strong>Google Fonts:</strong> Loaded from <code>fonts.googleapis.com</code> to display the <em>JetBrains Mono</em> and <em>Rajdhani</em> typefaces.</li>
+      <li><strong>Email delivery (Gmail SMTP):</strong> Used when configured to deliver Contact form submissions to <code>{{ contact_email }}</code>.</li>
+      <li><strong>Hosting and database infrastructure:</strong> The hosting provider and configured main database (such as PostgreSQL) process traffic and session records required to run the site.</li>
+    </ul>
+  </section>
+
+  <section class="content-section">
+    <h2>8. Future Google AdSense Considerations</h2>
+    <p>
+      <strong>Google AdSense is not currently active on ORM Workbench, and no advertising
+      scripts are loaded at this time.</strong>
+    </p>
+    <p>
+      In the future, ORM Workbench may introduce third-party advertising such as Google
+      AdSense to help support ongoing maintenance and hosting costs. If advertising is
+      activated, Google and its advertising partners may use cookies or similar
+      technologies to serve and measure advertisements in accordance with their
+      applicable policies. Before advertising is enabled, this Privacy Policy will be
+      updated and applicable privacy and consent options will be provided where required.
+    </p>
+  </section>
+
+  <section class="content-section">
+    <h2>9. Data Security</h2>
+    <p>
+      We apply reasonable technical safeguards, including isolated per-session SQLite
+      databases, CSRF protection, <code>HttpOnly</code> and <code>SameSite=Lax</code> cookie defaults, input
+      validation, AST/runtime execution restrictions, and a subprocess sandbox worker
+      with resource limits. However, no internet-connected system can be guaranteed to
+      be 100% secure.
+    </p>
+  </section>
+
+  <section class="content-section">
+    <h2>10. Your Privacy Rights</h2>
+    <p>
+      You can reset and delete your active playground session database at any time using
+      the Reset button in the Console. You may also clear cookies and local storage in
+      your browser settings. To ask about or request deletion of an email you sent via
+      the Contact form, please contact us using the address below.
+    </p>
+  </section>
+
+  <section class="content-section">
+    <h2>11. Children's Privacy</h2>
+    <p>
+      ORM Workbench is a general developer learning tool and is not specifically
+      directed at children under 13. We do not knowingly collect personal information
+      from children. If you believe a child has submitted personal information through
+      the Contact form, please notify us so we can remove it.
+    </p>
+  </section>
+
+  <section class="content-section">
+    <h2>12. Policy Updates &amp; Contact Information</h2>
+    <p>
+      We may update this Privacy Policy as features, hosting providers, or future
+      advertising integrations change. The "Last updated" date at the top of this page
+      reflects the most recent revision.
+    </p>
+    <p>
+      If you have questions about this Privacy Policy, reach us via the
+      <a href="{% url 'contact' %}">Contact page</a> or email
+      <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.
+    </p>
+  </section>
+</article>
+{% endblock %}

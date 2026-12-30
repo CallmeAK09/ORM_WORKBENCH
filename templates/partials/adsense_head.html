@@ -1,0 +1,18 @@
+{% comment %}
+Future Google AdSense <head> integration point.
+Disabled by default (ADSENSE_ENABLED=False). Zero scripts are loaded until both
+ADSENSE_ENABLED=True and a real ADSENSE_PUBLISHER_ID are configured in .env,
+and applicable cookie/privacy consent controls are in place.
+
+When activating AdSense later, replace or confirm the official snippet from
+your Google AdSense dashboard:
+  <script async
+    src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={{ adsense_publisher_id }}"
+    crossorigin="anonymous"></script>
+{% endcomment %}
+{% if adsense_enabled and adsense_publisher_id %}
+<script async
+  src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={{ adsense_publisher_id }}"
+  crossorigin="anonymous"></script>
+{% endif %}
+

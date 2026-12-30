@@ -5,8 +5,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ORM Documentation — ORM Workbench</title>
+<meta name="description" content="Complete Django ORM reference guide covering QuerySets, lookups, relationships, select_related, prefetch_related, aggregations, annotations, and optimization.">
+{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect x='2' y='2' width='30' height='30' rx='7' fill='%23050a0f'/%3E%3Cpath d='M17 6 L28 17 L17 28 L6 17 Z' fill='none' stroke='%2300f5ff' stroke-width='2'/%3E%3Cpath d='M14.5 11 L21 17 L14.5 23' fill='none' stroke='%2300ff9f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='17' cy='17' r='2.6' fill='%2300f5ff'/%3E%3C/svg%3E">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+{% include "partials/adsense_head.html" %}
 <script>
 (function() {
   const savedTheme = localStorage.getItem('orm-workbench-theme');
@@ -61,6 +64,24 @@
 .light-theme .code-block { background: #f1f5f9; border-color: rgba(14,165,233,0.1); }
 .light-theme .code-block code { color: #0369a1; }
 .light-theme #loading-screen { background: rgba(241, 245, 249, 0.8); }
+footer.orm-footer {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 900;
+  background: var(--bg-panel); border-top: 1px solid var(--border-glow);
+  padding: 6px 16px; font-size: 10px;
+}
+.orm-footer-inner {
+  max-width: 1200px; margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+}
+.orm-footer-copy { color: var(--text-dim); }
+nav.orm-footer-links { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+nav.orm-footer-links a {
+  font-family: 'Rajdhani', sans-serif; font-size: 11px; font-weight: 700;
+  letter-spacing: 1px; text-transform: uppercase; color: var(--text-mid);
+  text-decoration: none;
+}
+nav.orm-footer-links a:hover { color: var(--neon-cyan); }
 html,body{font-family:'JetBrains Mono',monospace;background:var(--bg-void);color:var(--text-bright);height:100%;overflow:hidden}
 
 /* Base text color — bright readable default */
@@ -642,6 +663,8 @@ nav.orm-nav::after {
   <div class="orm-nav-links">
     <a href="{% url "compiler" %}" class="orm-nav-link"><span class="link-text">Console</span></a>
     <a href="{% url "documentation" %}" class="orm-nav-link active"><span class="link-text">Documents</span></a>
+    <a href="{% url "about" %}" class="orm-nav-link"><span class="link-text">About</span></a>
+    <a href="{% url "contact" %}" class="orm-nav-link"><span class="link-text">Contact</span></a>
   </div>
 
   <div class="orm-nav-spacer"></div>
@@ -662,6 +685,9 @@ nav.orm-nav::after {
 <div id="progress-bar"><div id="progress-fill"></div></div>
 <div id="slide-counter"></div>
 <div id="scroll-hint">scroll or use arrow keys</div>
+
+{% include "partials/ad_slot.html" with placement="documentation" slot_id=adsense_slots.documentation %}
+{% include "partials/footer.html" %}
 
 <script>
 const SLIDES = [

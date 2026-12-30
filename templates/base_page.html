@@ -1,0 +1,354 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}ORM Workbench{% endblock %}</title>
+<meta name="description" content="{% block meta_description %}ORM Workbench is an interactive browser-based Django ORM playground for defining models, inspecting schemas, and running ORM queries.{% endblock %}">
+{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect x='2' y='2' width='30' height='30' rx='7' fill='%23050a0f'/%3E%3Cpath d='M17 6 L28 17 L17 28 L6 17 Z' fill='none' stroke='%2300f5ff' stroke-width='2'/%3E%3Cpath d='M14.5 11 L21 17 L14.5 23' fill='none' stroke='%2300ff9f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='17' cy='17' r='2.6' fill='%2300f5ff'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+{% include "partials/adsense_head.html" %}
+<script>
+(function() {
+  const savedTheme = localStorage.getItem('orm-studio-theme') || localStorage.getItem('orm-workbench-theme');
+  if (savedTheme === 'light') {
+    document.documentElement.classList.add('light-theme');
+  }
+})();
+</script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --neon-cyan:    #00f5ff;
+  --neon-green:   #00ff9f;
+  --neon-blue:    #0080ff;
+  --bg-void:      #050a0f;
+  --bg-panel:     #07111c;
+  --bg-surface:   #0c1825;
+  --bg-elevated:  #0f1f30;
+  --border-glow:  rgba(0,245,255,0.18);
+  --border-dim:   rgba(0,245,255,0.08);
+  --text-bright:  #c8eaf5;
+  --text-mid:     #8ab8d0;
+  --text-dim:     #54798e;
+}
+
+.light-theme {
+  --bg-void:      #f1f5f9;
+  --bg-panel:     #ffffff;
+  --bg-surface:   #f8fafc;
+  --bg-elevated:  #f1f5f9;
+  --border-glow:  rgba(14, 165, 233, 0.25);
+  --border-dim:   rgba(14, 165, 233, 0.14);
+  --text-bright:  #0f172a;
+  --text-mid:     #475569;
+  --text-dim:     #64748b;
+  --neon-cyan:    #0ea5e9;
+  --neon-green:   #10b981;
+  --neon-blue:    #2563eb;
+}
+
+html, body {
+  min-height: 100%;
+  font-family: 'JetBrains Mono', monospace;
+  background: var(--bg-void);
+  color: var(--text-bright);
+  display: flex;
+  flex-direction: column;
+}
+
+body::after {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image:
+    linear-gradient(rgba(0,245,255,0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,245,255,0.018) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: var(--bg-panel); }
+::-webkit-scrollbar-thumb { background: rgba(0,245,255,0.22); border-radius: 3px; }
+
+/* Navbar */
+nav.orm-nav {
+  height: 54px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-glow);
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  box-shadow: 0 2px 32px rgba(0,0,0,0.6), 0 1px 0 rgba(0,245,255,0.07);
+  gap: 8px;
+  overflow: hidden;
+}
+.light-theme nav.orm-nav { box-shadow: 0 2px 16px rgba(15,23,42,0.08); }
+nav.orm-nav::after {
+  content: '';
+  position: absolute; bottom: -1px; left: 0;
+  height: 1px; width: 120px;
+  background: linear-gradient(90deg, transparent, var(--neon-cyan), var(--neon-green), transparent);
+  animation: nav-beam 3.5s linear infinite;
+}
+@keyframes nav-beam {
+  0%   { left: -140px; opacity: 0; }
+  10%  { opacity: 1; }
+  90%  { opacity: 1; }
+  100% { left: 100%; opacity: 0; }
+}
+
+.orm-logo { display: flex; align-items: center; gap: 9px; text-decoration: none; flex-shrink: 0; user-select: none; }
+.orm-logo-icon { width: 30px; height: 30px; flex-shrink: 0; }
+.orm-logo-icon svg { width: 30px; height: 30px; filter: drop-shadow(0 0 7px rgba(0,245,255,0.8)); }
+.orm-logo-label { display: flex; flex-direction: column; }
+.orm-logo-text {
+  font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 17px; letter-spacing: 2.5px;
+  background: linear-gradient(90deg, var(--neon-cyan) 0%, var(--neon-green) 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  text-transform: uppercase; line-height: 1.1;
+}
+.orm-logo-sub {
+  font-family: 'Rajdhani', sans-serif; font-size: 9px; letter-spacing: 3px;
+  color: var(--text-dim); text-transform: uppercase; font-weight: 500; line-height: 1;
+}
+.orm-nav-links { display: flex; align-items: center; gap: 6px; margin-left: 18px; flex-shrink: 0; }
+.orm-nav-link {
+  font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 12px;
+  letter-spacing: 1.5px; text-transform: uppercase; color: var(--text-mid);
+  text-decoration: none; padding: 7px 12px; border-radius: 5px;
+  border: 1px solid transparent; transition: all 0.2s;
+}
+.orm-nav-link:hover { color: var(--text-bright); border-color: var(--border-dim); background: rgba(0,245,255,0.04); }
+.orm-nav-link.active {
+  color: var(--neon-cyan); border-color: rgba(0,245,255,0.35);
+  background: rgba(0,245,255,0.08); box-shadow: 0 0 10px rgba(0,245,255,0.15);
+}
+.orm-nav-spacer { flex: 1; }
+.theme-toggle {
+  background: rgba(0,245,255,0.05); border: 1px solid var(--border-dim); border-radius: 6px;
+  width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: all 0.2s; color: var(--text-mid); flex-shrink: 0;
+}
+.theme-toggle:hover { background: rgba(0,245,255,0.1); border-color: var(--neon-cyan); color: var(--neon-cyan); }
+.theme-toggle svg { width: 16px; height: 16px; }
+.theme-toggle .sun { display: none; }
+.theme-toggle .moon { display: block; }
+.light-theme .theme-toggle .sun { display: block; }
+.light-theme .theme-toggle .moon { display: none; }
+
+/* Page content */
+main.page-main {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 40px 20px 56px;
+}
+
+.page-header { margin-bottom: 28px; }
+.page-badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: 'Rajdhani', sans-serif; font-size: 11px; font-weight: 700;
+  letter-spacing: 2px; text-transform: uppercase;
+  color: var(--neon-green); background: rgba(0,255,159,0.07);
+  border: 1px solid rgba(0,255,159,0.25); border-radius: 999px;
+  padding: 4px 12px; margin-bottom: 14px;
+}
+.page-title {
+  font-family: 'Rajdhani', sans-serif; font-size: clamp(28px, 4vw, 38px);
+  font-weight: 700; letter-spacing: 1px; color: var(--neon-cyan);
+  line-height: 1.15; margin-bottom: 10px;
+}
+.page-subtitle { font-size: 13px; line-height: 1.75; color: var(--text-mid); }
+.page-meta { margin-top: 10px; font-size: 11px; color: var(--text-dim); }
+
+article.content-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-glow);
+  border-radius: 10px;
+  padding: 30px;
+  box-shadow: 0 10px 40px rgba(0,0,0,0.42), 0 0 24px rgba(0,245,255,0.04);
+}
+.light-theme article.content-card { box-shadow: 0 8px 28px rgba(15,23,42,0.08); }
+
+.content-section + .content-section {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border-dim);
+}
+.content-section h2 {
+  font-family: 'Rajdhani', sans-serif; font-size: 20px; font-weight: 700;
+  letter-spacing: 0.8px; color: var(--neon-cyan); margin-bottom: 10px;
+}
+.content-section h3 {
+  font-family: 'Rajdhani', sans-serif; font-size: 15px; font-weight: 700;
+  letter-spacing: 0.6px; color: var(--neon-green); margin: 14px 0 8px;
+}
+.content-section p {
+  font-size: 13px; line-height: 1.8; color: var(--text-bright); margin-bottom: 10px;
+}
+.content-section p:last-child { margin-bottom: 0; }
+.content-section ul {
+  margin: 8px 0 10px 20px;
+  font-size: 13px; line-height: 1.8; color: var(--text-mid);
+}
+.content-section li { margin-bottom: 5px; }
+.content-section li strong { color: var(--text-bright); }
+.content-section a {
+  color: var(--neon-cyan); text-decoration: none;
+  border-bottom: 1px dashed rgba(0,245,255,0.4);
+}
+.content-section a:hover { color: var(--neon-green); border-bottom-color: var(--neon-green); }
+.content-section code {
+  background: var(--bg-surface); border: 1px solid var(--border-dim);
+  border-radius: 4px; padding: 1px 6px; font-size: 12px; color: var(--neon-cyan);
+}
+
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.feature-box {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-dim);
+  border-radius: 8px;
+  padding: 16px;
+}
+.feature-box h3 { margin: 0 0 6px; font-size: 15px; color: var(--neon-green); }
+.feature-box p { font-size: 12px; line-height: 1.65; color: var(--text-mid); margin: 0; }
+
+/* Future AdSlot styling (only visible when adsense_enabled=True and slot_id set) */
+.orm-ad-slot {
+  margin: 22px 0;
+  padding: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-dim);
+  border-radius: 8px;
+  text-align: center;
+}
+.orm-ad-label {
+  display: block;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+/* Footer */
+footer.orm-footer {
+  position: relative;
+  z-index: 1;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-glow);
+  padding: 18px 20px;
+}
+.orm-footer-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.orm-footer-copy {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+nav.orm-footer-links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+nav.orm-footer-links a {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text-mid);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+nav.orm-footer-links a:hover { color: var(--neon-cyan); }
+
+@media (max-width: 680px) {
+  nav.orm-nav { padding: 0 10px; gap: 4px; }
+  .orm-logo-sub { display: none; }
+  .orm-logo-text { font-size: 14px; letter-spacing: 1.2px; }
+  .orm-nav-links { margin-left: 6px; gap: 2px; }
+  .orm-nav-link { padding: 6px 7px; font-size: 11px; letter-spacing: 0.6px; }
+  main.page-main { padding: 24px 14px 40px; }
+  article.content-card { padding: 20px 16px; }
+  .feature-grid { grid-template-columns: 1fr; }
+  .orm-footer-inner { flex-direction: column; align-items: flex-start; gap: 10px; }
+  nav.orm-footer-links { gap: 12px; }
+}
+</style>
+</head>
+<body>
+
+<nav class="orm-nav" aria-label="Primary navigation">
+  <a href="{% url 'compiler' %}" class="orm-logo">
+    <div class="orm-logo-icon">
+      <svg viewBox="0 0 34 34" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect x="2" y="2" width="30" height="30" rx="7" fill="#050a0f"/>
+        <path d="M17 6 L28 17 L17 28 L6 17 Z" fill="none" stroke="#00f5ff" stroke-width="2"/>
+        <path d="M14.5 11 L21 17 L14.5 23" fill="none" stroke="#00ff9f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="17" cy="17" r="2.6" fill="#00f5ff"/>
+      </svg>
+    </div>
+    <div class="orm-logo-label">
+      <span class="orm-logo-text">ORM Workbench</span>
+      <span class="orm-logo-sub">Django &middot; Console</span>
+    </div>
+  </a>
+
+  <div class="orm-nav-links">
+    <a href="{% url 'compiler' %}" class="orm-nav-link {% block nav_console %}{% endblock %}">Console</a>
+    <a href="{% url 'documentation' %}" class="orm-nav-link {% block nav_docs %}{% endblock %}">Documents</a>
+    <a href="{% url 'about' %}" class="orm-nav-link {% block nav_about %}{% endblock %}">About</a>
+    <a href="{% url 'contact' %}" class="orm-nav-link {% block nav_contact %}{% endblock %}">Contact</a>
+  </div>
+
+  <div class="orm-nav-spacer"></div>
+
+  <button class="theme-toggle" id="themeToggle" type="button" title="Toggle Theme" aria-label="Toggle color theme">
+    <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+    <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+  </button>
+</nav>
+
+<main class="page-main">
+  {% block content %}{% endblock %}
+</main>
+
+{% include "partials/footer.html" %}
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const themeToggle = document.getElementById('themeToggle');
+  if (themeToggle) {
+    themeToggle.addEventListener('click', () => {
+      const isLight = document.documentElement.classList.toggle('light-theme');
+      localStorage.setItem('orm-studio-theme', isLight ? 'light' : 'dark');
+      localStorage.setItem('orm-workbench-theme', isLight ? 'light' : 'dark');
+    });
+  }
+});
+</script>
+</body>
+</html>
+

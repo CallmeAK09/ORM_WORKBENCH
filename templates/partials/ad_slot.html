@@ -1,0 +1,28 @@
+{% comment %}
+Reusable AdSlot component for future Google AdSense placements.
+
+Usage:
+  {% include "partials/ad_slot.html" with placement="homepage" slot_id=adsense_slots.homepage %}
+  {% include "partials/ad_slot.html" with placement="documentation" slot_id=adsense_slots.documentation %}
+  {% include "partials/ad_slot.html" with placement="article" slot_id=adsense_slots.article %}
+  {% include "partials/ad_slot.html" with placement="sidebar" slot_id=adsense_slots.sidebar %}
+
+Behavior:
+  - When ADSENSE_ENABLED is False, ADSENSE_PUBLISHER_ID is blank, or slot_id is blank,
+    this template outputs NOTHING (no empty boxes, no fake ads, no reserved space).
+  - Never place this component inside the ORM editor, query execution interface, or
+    query results area.
+{% endcomment %}
+{% if adsense_enabled and adsense_publisher_id and slot_id %}
+<aside class="orm-ad-slot orm-ad-slot--{{ placement|default:'general' }}" aria-label="Advertisement">
+  <span class="orm-ad-label">Advertisement</span>
+  <ins class="adsbygoogle"
+       style="display:block"
+       data-ad-client="{{ adsense_publisher_id }}"
+       data-ad-slot="{{ slot_id }}"
+       data-ad-format="auto"
+       data-full-width-responsive="true"></ins>
+  <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+</aside>
+{% endif %}
+

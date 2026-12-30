@@ -1,6 +1,7 @@
 venv/
 __pycache__/
 *.pyc
+.env.example
 .env
 *.log
 session_database/

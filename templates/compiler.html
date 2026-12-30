@@ -4,11 +4,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ORM Workbench — Console</title>
+<title>ORM Workbench — Interactive Django ORM Console</title>
+<meta name="description" content="Experiment with Django ORM directly in your browser. Define custom models, run queries, inspect generated SQL, and work inside isolated per-session SQLite databases.">
+{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
 
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect x='2' y='2' width='30' height='30' rx='7' fill='%23050a0f'/%3E%3Cpath d='M17 6 L28 17 L17 28 L6 17 Z' fill='none' stroke='%2300f5ff' stroke-width='2'/%3E%3Cpath d='M14.5 11 L21 17 L14.5 23' fill='none' stroke='%2300ff9f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='17' cy='17' r='2.6' fill='%2300f5ff'/%3E%3C/svg%3E">
 
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+{% include "partials/adsense_head.html" %}
 
 <script>
 /* ═══════════════════════════════════════════════════════
@@ -454,31 +457,11 @@ nav.orm-nav::after {
 }
 
 /* ═══════════════════════════════════════════════════════
-   AD BANNERS — placeholders shown only when published
-═══════════════════════════════════════════════════════ */
-.ad-slot {
-  flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  border: 1px dashed var(--border-glow);
-  background: rgba(0,245,255,0.015);
-  color: var(--text-dim);
-  font-family: 'Rajdhani', sans-serif; font-size: 10px; font-weight: 600;
-  letter-spacing: 2px; text-transform: uppercase;
-  position: relative;
-}
-.ad-slot .ad-tag {
-  position: absolute; top: 4px; left: 8px;
-  font-size: 8px; letter-spacing: 1.5px; color: var(--text-dim); opacity: 0.7;
-}
-#adTop { height: 46px; margin: 0; border-left: none; border-right: none; border-top: none; }
-#adBottom { height: 54px; margin: 10px 14px 12px 14px; border-radius: 6px; }
-
-/* ═══════════════════════════════════════════════════════
    APP LAYOUT
 ═══════════════════════════════════════════════════════ */
 .app-container {
   display: flex; flex-direction: column;
-  height: calc(100vh - 54px - 46px); overflow: hidden;
+  height: calc(100vh - 54px - 38px); overflow: hidden;
 }
 .top-section {
   display: flex; flex: 1; min-height: 0;
@@ -616,7 +599,8 @@ nav.orm-nav::after {
   .h-resizer, .v-resizer { display: none; }
   textarea.code-editor { min-height: 160px; }
   #terminal-output { min-height: 200px; }
-  #adBottom { margin: 10px; }
+  .app-container { height: auto; min-height: calc(100vh - 54px - 38px); overflow: visible; }
+  .orm-footer-inner { justify-content: center; gap: 8px; }
 
   /* Smaller loader on mobile */
   .loader-title { font-size: 30px; letter-spacing: 8px; }
@@ -789,6 +773,47 @@ textarea.code-editor:focus {
     background: rgba(239, 68, 68, 0.08);
     border-color: rgba(220, 38, 38, 0.35);
   }
+  footer.orm-footer {
+    height: 38px;
+    background: var(--bg-panel);
+    border-top: 1px solid var(--border-glow);
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    flex-shrink: 0;
+  }
+  .orm-footer-inner {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .orm-footer-copy {
+    font-size: 10px;
+    color: var(--text-dim);
+  }
+  nav.orm-footer-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  nav.orm-footer-links a {
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text-mid);
+    text-decoration: none;
+    transition: color 0.2s;
+  }
+  nav.orm-footer-links a:hover { color: var(--neon-cyan); }
+  @media (max-width: 768px) {
+    footer.orm-footer { height: auto; padding: 12px 14px; }
+  }
 </style>
 </head>
 <body>
@@ -871,6 +896,8 @@ textarea.code-editor:focus {
   <div class="orm-nav-links">
     <a href="{% url 'compiler' %}" class="orm-nav-link active"><span class="link-text">Console</span></a>
     <a href="{% url 'documentation' %}" class="orm-nav-link"><span class="link-text">Documents</span></a>
+    <a href="{% url 'about' %}" class="orm-nav-link"><span class="link-text">About</span></a>
+    <a href="{% url 'contact' %}" class="orm-nav-link"><span class="link-text">Contact</span></a>
   </div>
 
   <div class="orm-nav-spacer"></div>
@@ -892,9 +919,6 @@ textarea.code-editor:focus {
   </form>
 
 </nav>
-
-<!-- Top ad slot -->
-<div class="ad-slot" id="adTop"><span class="ad-tag">Ad</span>Advertisement space — shown when published</div>
 
 <!-- ════════════════════════════════════════════════════
      MAIN APP
@@ -1008,12 +1032,11 @@ textarea.code-editor:focus {
     </div>
     {% endfor %}
 
-    <!-- Bottom-mid ad slot -->
-    <div class="ad-slot" id="adBottom"><span class="ad-tag">Ad</span>Advertisement space — shown when published</div>
-
   </div>
 </div>
 {% endblock %}
+
+{% include "partials/footer.html" %}
 
 <script>
 (function () {
@@ -1149,14 +1172,12 @@ textarea.code-editor:focus {
   /* ── Render tables ── */
   function renderTables(data) {
     const section = document.getElementById('bottomSection');
-    const adBottom = document.getElementById('adBottom');
     section.innerHTML = '';
     const tabRow = document.createElement('div');
     tabRow.className = 'tab-controls'; tabRow.id = 'tabControls';
     if (!data || !data.length) {
       tabRow.innerHTML = '<span style="color:var(--text-dim);font-size:11px;font-family:\'Rajdhani\',sans-serif;letter-spacing:1px;">No tables available</span>';
       section.appendChild(tabRow);
-      if (adBottom) section.appendChild(adBottom);
       return;
     }
     data.forEach((table, idx) => {
@@ -1195,7 +1216,6 @@ textarea.code-editor:focus {
       section.appendChild(container);
     });
     section.insertBefore(tabRow, section.firstChild);
-    if (adBottom) section.appendChild(adBottom);
     attachTabs();
   }
 
