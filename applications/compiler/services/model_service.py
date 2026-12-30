@@ -1,99 +1,158 @@
+import ast
+
 from django.db import models, connection
 
 from applications.compiler.serializers.serializer import get_field_names, get_record_dict
 from applications.compiler.models import Author, Book, Library
+from .session_db import get_current_session_connection
 
 
-def inject_app_label(code):
-    lines = code.split('\n')
-    new_lines = []
-    is_inside = False
-    indent = ""
-
-    for i, line in enumerate(lines):
-        stripped_line = line.strip()
-
-        if stripped_line.startswith("class") and "models.Model" in stripped_line:
-            is_inside = True
-            indent = line[ : len(line) - len(line.lstrip())] + "    "
-            new_lines.append(line)
-            continue
-        
-        if is_inside and stripped_line.startswith("class Meta"):
-            is_inside = False
-            new_lines.append(line)
-            continue
-
-        if is_inside and (stripped_line.startswith("class") or stripped_line == ""):
-            new_lines.append(indent + "class Meta:")
-            new_lines.append(indent + "    app_label = 'compiler'")
-            is_inside = False
-        
-        new_lines.append(line)
-
-    if is_inside:
-        new_lines.append(indent + "class Meta:")
-        new_lines.append(indent + "    app_label = 'compiler'")
-    
-    return "\n" . join(new_lines)
+def _is_model_base(base_node) -> bool:
+    if isinstance(base_node, ast.Name) and base_node.id == "Model":
+        return True
+    if isinstance(base_node, ast.Attribute) and base_node.attr == "Model":
+        return True
+    return False
 
 
-def get_tables_data(env=None):
+def _set_meta_app_label(class_node: ast.ClassDef, app_label: str) -> None:
+    meta_node = None
+    for stmt in class_node.body:
+        if isinstance(stmt, ast.ClassDef) and stmt.name == "Meta":
+            meta_node = stmt
+            break
+
+    app_label_assign = ast.Assign(
+        targets=[ast.Name(id="app_label", ctx=ast.Store())],
+        value=ast.Constant(value=app_label),
+    )
+
+    if meta_node is None:
+        meta_node = ast.ClassDef(
+            name="Meta",
+            bases=[],
+            keywords=[],
+            body=[app_label_assign],
+            decorator_list=[],
+        )
+        class_node.body.append(meta_node)
+        return
+
+    # Replace any existing app_label assignment inside Meta, or append one
+    replaced = False
+    for idx, stmt in enumerate(meta_node.body):
+        if isinstance(stmt, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "app_label" for t in stmt.targets
+        ):
+            meta_node.body[idx] = app_label_assign
+            replaced = True
+            break
+
+    if not replaced:
+        meta_node.body.append(app_label_assign)
+
+
+def inject_app_label(code: str, app_label: str = "compiler") -> str:
+    """
+    Ensure every Django model class defined in `code` carries
+    `Meta.app_label = app_label`, overriding any user-specified app_label so
+    dynamic models remain strictly scoped to the current session.
+    """
+    if not code or not code.strip():
+        return code
+
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        # Leave syntactically invalid code untouched so validator reports the real error
+        return code
+
+    modified = False
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and any(_is_model_base(b) for b in node.bases):
+            _set_meta_app_label(node, app_label)
+            modified = True
+
+    if not modified:
+        return code
+
+    ast.fix_missing_locations(tree)
+    return ast.unparse(tree)
+
+
+def _resolve_connection(conn=None):
+    if conn is not None:
+        return conn
+    session_conn = get_current_session_connection()
+    if session_conn is not None:
+        return session_conn
+    return connection
+
+
+def get_tables_data(env=None, conn=None):
+    conn = _resolve_connection(conn)
+    alias = conn.alias
     tables_data = []
-    
-    for model in [Author, Book, Library]:
+
+    for model in (Author, Book, Library):
         instances = (
-            model.objects.select_related()
+            model.objects.using(alias)
+            .select_related()
             .prefetch_related(*[f.name for f in model._meta.many_to_many])
             .all()[:10]
         )
 
         tables_data.append({
-            'name':model.__name__,
-            'fields':get_field_names(model),
-            'records':[get_record_dict(inst, model) for inst in instances]
+            'name': model.__name__,
+            'fields': get_field_names(model),
+            'records': [get_record_dict(inst, model) for inst in instances],
         })
 
     if env:
+        existing_tables = set(conn.introspection.table_names())
         for name, obj in env.items():
-            if obj in [Author, Book, Library]:
+            if obj in (Author, Book, Library):
                 continue
-            if isinstance(obj, type) and issubclass(obj, models.Model) and obj is not models.Model:
-                
-                table_name = obj._meta.db_table
+            if not (isinstance(obj, type) and issubclass(obj, models.Model) and obj is not models.Model):
+                continue
+            if obj._meta.abstract:
+                continue
 
-                if table_name not in connection.introspection.table_names():
-                    with connection.schema_editor() as schema_editor:
-                        schema_editor.create_model(obj)
+            table_name = obj._meta.db_table
 
-                else:
-                    with connection.cursor() as cursor:
-                        description = connection.introspection.get_table_description(cursor, table_name)
-                        existing_columns = {col.name for col in description}
+            if table_name not in existing_tables:
+                with conn.schema_editor() as schema_editor:
+                    schema_editor.create_model(obj)
+                existing_tables.add(table_name)
+            else:
+                with conn.cursor() as cursor:
+                    description = conn.introspection.get_table_description(cursor, table_name)
+                    existing_columns = {col.name for col in description}
 
-                    for field in obj._meta.fields:
-                        if field.column not in existing_columns:
-                            with connection.schema_editor() as schema_editor:
-                                try:
-                                    schema_editor.add_field(obj, field)
-                                except Exception:
-                                    pass
-                
-                try:
-                    instances = (
-                        obj.objects.select_related()
-                        .prefetch_related(*[f.name for f in obj._meta.many_to_many])
-                        .all()[:10]
-                    )
+                for field in obj._meta.fields:
+                    if field.column not in existing_columns:
+                        with conn.schema_editor() as schema_editor:
+                            try:
+                                schema_editor.add_field(obj, field)
+                            except Exception:
+                                pass
 
-                    records = [get_record_dict(inst, obj) for inst in instances]
-                except Exception:
-                    records = []
-                
-                tables_data.append({
-                    'name':name + '(Custom)',
-                    'fields':get_field_names(obj),
-                    'records':records
-                })
-    
+            try:
+                instances = (
+                    obj.objects.using(alias)
+                    .select_related()
+                    .prefetch_related(*[f.name for f in obj._meta.many_to_many])
+                    .all()[:10]
+                )
+
+                records = [get_record_dict(inst, obj) for inst in instances]
+            except Exception:
+                records = []
+
+            tables_data.append({
+                'name': name + '(Custom)',
+                'fields': get_field_names(obj),
+                'records': records,
+            })
+
     return tables_data

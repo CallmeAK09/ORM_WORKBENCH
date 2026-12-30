@@ -86,6 +86,12 @@ DATABASES = {
     )
 }
 
+SESSION_DB_DIR = BASE_DIR / "session_database"
+
+DATABASE_ROUTERS = [
+    "applications.compiler.services.session_db.SessionDatabaseRouter",
+]
+
 # Password Validation
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
