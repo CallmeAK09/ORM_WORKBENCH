@@ -14,15 +14,16 @@
 
 <p align="center">
   A browser-based interactive playground for experimenting with Django ORM,
-  models, relationships, database schemas, and queries — without repeatedly
-  creating Django projects or manually managing migrations for every experiment.
+  models, relationships, database schemas, and queries — with isolated SQLite
+  databases per browser session so multiple users can experiment simultaneously.
 </p>
 
 <p align="center">
 
 ![Python](https://img.shields.io/badge/Python-3.x-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Django](https://img.shields.io/badge/Django-6.x-092E20?style=for-the-badge&logo=django&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-Session_DB-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Main_DB-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)
 
 </p>
@@ -39,313 +40,107 @@
   >
 </p>
 
-> **ORM Workbench** brings Django ORM experimentation into an interactive browser-based development environment.
-
-Define models, compile them, inspect the generated database structure, write ORM queries, execute them, and immediately inspect the results.
+Define Django models, save them, inspect the generated tables, run ORM queries, and immediately see both the output and the generated SQL.
 
 ---
 
 # ✨ Features
 
-### 🧩 Live Model Playground
+### 🔒 Per-Session Isolated SQLite Databases
+- Every Django browser session automatically receives its own SQLite database file inside `session_database/`.
+- File names use a deterministic SHA-256 hash (`session_<digest>.db`); raw session keys are never written to disk paths.
+- Existing session databases are reused across requests without losing user records or custom tables.
+- Dynamic models are scoped to a per-session `app_label` (`compiler_s_<digest>`) via AST transformation, allowing different sessions to define custom models with the exact same name without colliding in Django's global app registry.
+- A `ContextVar`-backed database router routes compiler models strictly to the current session's alias while keeping Django's main database (`django_session`, `auth`, `admin`, `contenttypes`) untouched.
 
-Define Django models directly inside the browser.
+### 🧩 Live Model Playground
+Define custom Django models directly in the browser without creating migrations manually:
 
 ```python
-class Author(models.Model):
+class Student(models.Model):
     name = models.CharField(max_length=100)
-    age = models.IntegerField()
+    grade = models.IntegerField()
 ```
 
-The Workbench dynamically processes the model definition and creates the required database structure.
+### 🌱 Default Sample Models & Seed Data
+Every new session is automatically initialized with three default models and sample records:
 
----
+- **`Author`** (`name`, `email`, `bio`, `created_at`, `updated_at`)
+- **`Book`** (`title`, `isbn`, `author` FK → `Author`, `published_date`, `pages`, `language`, `genre`, `created_at`, `updated_at`)
+- **`Library`** (`name`, `location`, `books` M2M ↔ `Book`, `established_at`, `created_at`, `updated_at`)
 
-### 🔎 Interactive ORM Query Console
-
-Execute Django ORM queries directly from the browser.
+### 🔎 Interactive ORM Query Console & Generated SQL
+Run ORM queries and inspect both the evaluated result and the SQL executed against the current session's SQLite database:
 
 ```python
 Author.objects.all()
+Book.objects.select_related("author").filter(pages__gt=300)
+Library.objects.prefetch_related("books")
+Author.objects.annotate(book_count=Count("books"))
 ```
 
-```python
-Author.objects.filter(age__gte=25)
-```
+### 🛡️ Multi-Layer Code Validation & Isolated Subprocess Execution
+- Input length (`50,000` chars) and JSON schema validation.
+- AST validation (`applications/compiler/sandbox/validator.py`) enforcing:
+  - Strict module import allowlist (`django.db.models`, `django.core.exceptions`, `django.utils.timezone`, `applications.compiler.models`, and specific safe symbols from `django.db`).
+  - Blocked dangerous builtins (`open`, `eval`, `exec`, `getattr`, `setattr`, `delattr`, `vars`, `dir`, `type`, `compile`, `input`, `breakpoint`, `memoryview`, `exit`, `quit`, `help`, `__import__`).
+  - Blocked DB/sandbox escape attributes and methods (`using`, `raw`, `extra`, `cursor`, `execute`, `executemany`, `executescript`, `schema_editor`, `connections`, `settings_dict`, `save_base`, `format`, `format_map`, and all dunder `__*` attributes).
+  - Protection against custom models using reserved table names (`compiler_*` default tables, `django_*`, `auth_*`, `sqlite_*`).
+- **Isolated subprocess worker** (`sandbox/runner.py` + `sandbox/worker.py`):
+  - Every `save_models`, `execute_query`, and custom-model `inspect` runs in a short-lived Python `-I` subprocess outside the main Django process.
+  - Scrubbed environment (no `SECRET_KEY`, `DATABASE_URL`, or host credentials), empty temporary working directory, and standalone minimal Django config pointing **only** to that session's SQLite file.
+  - Because each session runs in its own process, dynamic models and reverse relations (even identical `related_name` values targeting `Author`, `Book`, or `Library`) are completely isolated across sessions.
+  - POSIX resource limits: wall-clock timeout (`5s`), `RLIMIT_CPU` (`4s`), `RLIMIT_AS` (`256 MB`), `RLIMIT_FSIZE` (`20 MB`), `RLIMIT_NOFILE` (`64`), `RLIMIT_CORE` (`0`), plus `100 KB` captured stdout cap.
+  - SQLite `set_authorizer` denies `ATTACH`, `DETACH`, and `PRAGMA` statements while user code executes.
+- Restricted runtime `__builtins__` and `_safe_import` wrapper (`applications/compiler/sandbox/executor.py`).
+- Read-only `connection` facade inside the execution environment (exposing only `alias`, `vendor`, and `queries`).
+- HTML escaping in dynamically rendered frontend table cells (`templates/compiler.html`) and a clear inline error banner when a session database is corrupted or inaccessible.
 
-```python
-Book.objects.select_related("author")
-```
-
-```python
-Author.objects.annotate(
-    book_count=Count("book")
-)
-```
-
----
-
-### 🛡️ AST-Based Code Validation
-
-Submitted Python code is inspected using Python's built-in `ast` module before execution.
-
-```text
-Submitted Code
-      │
-      ▼
- Python AST
-      │
-      ▼
- AST Validator
-      │
- ├── Allowed
- │     │
- │     ▼
- │  Execution
- │
- └── Restricted
-       │
-       ▼
-     Rejected
-```
-
-This provides a validation layer around dynamically executed Python code.
-
-> ⚠️ The project is intended for learning and controlled experimentation. It should not be treated as a production-grade arbitrary-code execution sandbox.
-
----
-
-### 🗄️ Dynamic Database Schema
-
-Create database tables for dynamically defined models without manually creating migrations for every experiment.
-
-```text
-Define Model
-     ↓
-Validate
-     ↓
-Create Model
-     ↓
-Create Database Table
-     ↓
-Inspect Schema
-```
-
----
-
-### 🌱 Mock Database Seeding
-
-ORM Workbench provides default models and sample records so you can start experimenting immediately.
-
-Example relationships:
-
-```text
-Author
-  │
-  └── Book
-        │
-        └── Library
-```
-
-This allows users to experiment with filtering, relationships, joins, aggregation, and QuerySets without manually preparing test data.
-
----
-
-### 🔗 Relationship Support
-
-Experiment with Django relationships such as:
-
-- `ForeignKey`
-- `ManyToManyField`
-- Reverse relationships
-- Related lookups
-- `select_related()`
-- `prefetch_related()`
-
----
-
-### 📊 Interactive Result Tables
-
-Query results are displayed directly inside the Workbench.
-
-Inspect:
-
-- Model fields
-- Field types
-- Relationships
-- Database records
-- Query results
-- Generated schema information
-
----
-
-### 🖥️ Developer-Style Interface
-
-The compiler interface is designed around a developer-tool workflow with:
-
-- Model editor
-- ORM query editor
-- Result viewer
-- Console output
-- Database information
-- Documentation
-- Resizable panels
-- Dark UI
-
----
-
-### 🔄 Database Reset
-
-Reset the playground and restore the default database state after experimentation.
-
-This makes repeated ORM experiments much easier.
-
----
-
-### 🧱 Service-Oriented Architecture
-
-Business logic is separated from Django views through dedicated services.
-
-```text
-Views
-  │
-  ▼
-Compiler Service
-  │
-  ├── Model Service
-  ├── Database Service
-  ├── Serializer
-  └── Sandbox
-        │
-        └── AST Validator
-```
+### 🔄 Session Reset & Expired Session Cleanup
+- **Reset (`POST /reset/` with CSRF):** Flushes the current session, deletes its old SQLite database file, creates a new session, and initializes a clean database with default tables and sample data — without affecting any other active session. Ordinary `GET /reset/` requests return HTTP 405.
+- **Explicit Termination:** `terminate_session_service(request)` and `delete_session_db(session_key)` safely close connections, unregister the dynamic alias, clear session dynamic models, and remove the database file and SQLite sidecar files.
+- **Cleanup Command:** `python manage.py cleanup_session_dbs` removes SQLite files belonging to expired or missing Django sessions without touching active or in-flight sessions.
 
 ---
 
 # 🛠️ Technology Stack
 
-## Backend
-
-| Technology | Purpose |
-|---|---|
-| Python | Core programming language |
-| Django | Web framework |
-| Django ORM | Database abstraction and querying |
-| Python AST | Code validation |
-
-## Database
-
-| Technology | Purpose |
-|---|---|
-| PostgreSQL | Relational database |
-| psycopg | PostgreSQL database driver |
-| Neon PostgreSQL | Cloud PostgreSQL |
-
-## Frontend
-
-| Technology | Purpose |
-|---|---|
-| HTML5 | Page structure |
-| CSS3 | UI and styling |
-| Vanilla JavaScript | Frontend interaction |
+| Layer | Technology | Purpose |
+|---|---|---|
+| Backend | Python 3.x, Django 6.x | Web framework, session management, routing |
+| ORM | Django ORM | Models, QuerySets, schema editor, database router |
+| Session DBs | SQLite (`session_database/`) | Isolated per-session databases |
+| Main App DB | PostgreSQL (via `DATABASE_URL`) or SQLite fallback | Django sessions, auth, contenttypes, admin |
+| Frontend | HTML5, CSS3, Vanilla JavaScript | Existing Workbench UI and documentation pages |
 
 ---
 
 # 🏗️ Architecture
 
 ```text
-                         ┌─────────────────────┐
-                         │       Browser       │
-                         │                     │
-                         │  Model Editor       │
-                         │  ORM Query Console  │
-                         │  Result Viewer      │
-                         └──────────┬──────────┘
-                                    │
-                                    ▼
-                         ┌─────────────────────┐
-                         │        Views        │
-                         └──────────┬──────────┘
-                                    │
-                                    ▼
-                     ┌────────────────────────────┐
-                     │     Compiler Service       │
-                     └──────────────┬─────────────┘
-                                    │
-              ┌─────────────────────┼─────────────────────┐
-              │                     │                     │
-              ▼                     ▼                     ▼
-       ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-       │ Model Service│     │   Database   │     │  Serializer  │
-       │              │     │   Service    │     │              │
-       └──────────────┘     └──────────────┘     └──────────────┘
-                                    │
-                                    ▼
-                           ┌─────────────────┐
-                           │     Sandbox     │
-                           │                 │
-                           │ AST Validator   │
-                           │ Controlled Exec │
-                           └────────┬────────┘
-                                    │
-                                    ▼
-                           ┌─────────────────┐
-                           │   Django ORM    │
-                           └────────┬────────┘
-                                    │
-                                    ▼
-                           ┌─────────────────┐
-                           │   PostgreSQL    │
-                           └─────────────────┘
-```
-
----
-
-# 🔄 How It Works
-
-```text
-┌──────────────────┐
-│  Define Django   │
-│      Model       │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│  AST Validation  │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Dynamic Model     │
-│    Creation      │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Database Schema   │
-│     Creation      │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Inspect Tables    │
-│ & Relationships   │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Write ORM Query   │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Execute Query     │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ View Results      │
-└──────────────────┘
+Browser (Session A / Session B / ...)
+                │
+                ▼
+     Django Views (views.py)
+                │
+                ▼
+   Compiler Service (compiler_service.py)
+     ├── Input validation & error formatting
+     ├── AST Validator + Safe Builtins (sandbox/)
+     ├── Model Service (model_service.py)
+     ├── Database Service (database.py)
+     └── Serializer (serializers/serializer.py)
+                │
+                ▼
+   Session DB Manager (session_db.py)
+     ├── ContextVar DB alias & app_label
+     ├── SessionDatabaseRouter
+     ├── Per-session lock + connection lifecycle
+     └── Dynamic model registry cleanup
+                │
+      ┌─────────┴──────────┐
+      ▼                    ▼
+session_<hashA>.db   session_<hashB>.db   (SQLite, isolated)
 ```
 
 ---
@@ -353,50 +148,44 @@ Compiler Service
 # 📁 Project Structure
 
 ```text
-ORM_WORKBENCH/
-└── orm_workbench/
-    │
-    ├── manage.py
-    ├── requirements.txt
-    │
-    ├── config/
-    │   ├── settings.py
+orm_workbench/
+├── manage.py
+├── requirements.txt
+├── config/
+│   ├── settings.py
+│   ├── urls.py
+│   ├── wsgi.py
+│   └── asgi.py
+├── session_database/                 # Created at runtime (gitignored)
+├── templates/
+│   ├── compiler.html
+│   └── documentation.html
+├── static/
+└── applications/
+    ├── compiler/
+    │   ├── management/commands/
+    │   │   └── cleanup_session_dbs.py
+    │   ├── migrations/
+    │   │   └── 0001_initial.py
+    │   ├── sandbox/
+    │   │   ├── executor.py           # Safe builtins, read-only connection, bounded stdout
+    │   │   ├── runner.py             # Isolated subprocess launcher with POSIX rlimits
+    │   │   ├── validator.py          # AST allowlist/blocklist validation
+    │   │   └── worker.py             # Standalone minimal Django sandbox worker
+    │   ├── serializers/
+    │   │   └── serializer.py
+    │   ├── services/
+    │   │   ├── compiler_service.py   # Compiler orchestration & error handling
+    │   │   ├── database.py           # Default table init, seeding & temp table drop
+    │   │   ├── model_service.py      # AST app_label injection & schema inspection
+    │   │   └── session_db.py         # Per-session SQLite lifecycle & router
+    │   ├── models.py                 # Author, Book, Library
+    │   ├── views.py
     │   ├── urls.py
-    │   ├── wsgi.py
-    │   └── asgi.py
-    │
-    ├── templates/
-    │   ├── compiler.html
-    │   └── documentation.html
-    │
-    ├── static/
-    │   ├── css/
-    │   ├── js/
-    │   └── images/
-    │
-    └── applications/
-        │
-        ├── compiler/
-        │   │
-        │   ├── sandbox/
-        │   │   ├── executor.py
-        │   │   └── validator.py
-        │   │
-        │   ├── serializers/
-        │   │   └── serializer.py
-        │   │
-        │   ├── services/
-        │   │   ├── compiler_service.py
-        │   │   ├── database.py
-        │   │   └── model_service.py
-        │   │
-        │   ├── models.py
-        │   ├── views.py
-        │   └── urls.py
-        │
-        └── documentation/
-            ├── views.py
-            └── urls.py
+    │   └── tests.py                  # Isolation, concurrency, security & regression tests
+    └── documentation/
+        ├── views.py
+        └── urls.py
 ```
 
 ---
@@ -404,603 +193,105 @@ ORM_WORKBENCH/
 # 🚀 Getting Started
 
 ## Prerequisites
-
-Make sure you have:
-
-- Python 3.x
-- PostgreSQL
+- Python 3.x (Django 6.0 compatible)
 - Git
-- `pip`
-- Virtual environment support
+- `pip` / virtual environment
+- Optional: PostgreSQL (if using `DATABASE_URL` for the main Django DB; SQLite is used automatically if unset)
 
----
-
-## 1. Clone the Repository
+## Installation
 
 ```bash
 git clone https://github.com/YOUR_USERNAME/orm-workbench.git
-```
-
-Enter the project:
-
-```bash
-cd orm-workbench
-```
-
----
-
-## 2. Create a Virtual Environment
-
-### Linux / macOS
-
-```bash
+cd orm_workbench
 python3 -m venv venv
-source venv/bin/activate
-```
-
-### Windows
-
-```bash
-python -m venv venv
-venv\Scripts\activate
-```
-
----
-
-## 3. Install Dependencies
-
-```bash
+source venv/bin/activate      # Linux/macOS (Windows: venv\Scripts\activate)
 pip install -r requirements.txt
 ```
 
----
+## Environment Configuration
 
-## 4. Configure Environment Variables
-
-ORM Workbench uses a `.env` file for environment-specific configuration and sensitive values such as database credentials.
-
-Create a `.env` file in the project root:
+Create a `.env` file in the project root (`orm_workbench/.env`). Never commit `.env`.
 
 ```env
-DATABASE_URL=postgresql://username:password@host:5432/database_name
+SECRET_KEY=replace-with-a-strong-secret-key
+DEBUG=True
+ALLOWED_HOSTS=127.0.0.1,localhost
+TIME_ZONE=UTC
+
+# Optional: defaults to sqlite:///BASE_DIR/db.sqlite3 if omitted
+# DATABASE_URL=postgresql://user:password@host:5432/dbname?sslmode=require
+
+# Optional when DEBUG=False (both default to True in production mode)
+# SESSION_COOKIE_SECURE=True
+# CSRF_COOKIE_SECURE=True
 ```
 
-You can also add other environment-specific configuration values to this file as required by your setup.
-
-> ⚠️ Never commit your `.env` file or expose your credentials publicly.
-
-Add `.env` to `.gitignore`:
-
-```gitignore
-.env
-```
-
----
-
-# 🗄️ Database Setup
-
-ORM Workbench uses PostgreSQL by default.
-
-## Option 1 — PostgreSQL
-
-Create a PostgreSQL database:
-
-```sql
-CREATE DATABASE orm_workbench;
-```
-
-Then configure the database in:
-
-```text
-config/settings.py
-```
-
-```python
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": "orm_workbench",
-        "USER": "postgres",
-        "PASSWORD": "your_password",
-        "HOST": "localhost",
-        "PORT": "5432",
-    }
-}
-```
-
----
-
-## OR — Use a Database URL
-
-You can also configure PostgreSQL using a database URL. This is useful when using cloud database providers such as **Neon PostgreSQL**.
-
-Install `dj-database-url`:
-
-```bash
-pip install dj-database-url
-```
-
-Add it to `requirements.txt`:
-
-```text
-dj-database-url
-```
-
-Create or update your `.env` file:
-
-```env
-DATABASE_URL=postgresql://username:password@host:5432/database_name
-```
-
-For example, a Neon PostgreSQL connection string may look like:
-
-```env
-DATABASE_URL=postgresql://user:password@your-neon-host/database_name?sslmode=require
-```
-
-Then configure Django:
-
-```python
-import os
-import dj_database_url
-
-DATABASES = {
-    "default": dj_database_url.parse(
-        os.environ.get("DATABASE_URL")
-    )
-}
-```
-
-> ⚠️ Keep your `.env` file private and never commit database credentials to GitHub.
-
----
-
-## OR — Use SQLite
-
-If you don't want to configure PostgreSQL, you can use SQLite for local experimentation.
-
-Replace the database configuration with:
-
-```python
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
-    }
-}
-```
-
-SQLite requires no separate database server and is useful for quickly running the project locally.
-
----
-
-### Database Options
-
-| Database | Recommended For |
-|---|---|
-| PostgreSQL | Default / Full project usage |
-| Neon PostgreSQL | Cloud / Deployment |
-| SQLite | Quick local experimentation |
-
-After configuring your database, run:
+## Running Locally
 
 ```bash
 python manage.py migrate
-```
-
-Then start the development server:
-
-```bash
 python manage.py runserver
 ```
 
 Open:
 
-```text
-http://127.0.0.1:8000/
+- Compiler console: `http://127.0.0.1:8000/`
+- Documentation: `http://127.0.0.1:8000/document/`
+
+## Cleaning Up Expired Session Databases
+
+Run manually or schedule via cron:
+
+```bash
+# Delete SQLite files for expired/missing sessions
+python manage.py cleanup_session_dbs
+
+# Also delete expired rows from django_session
+python manage.py cleanup_session_dbs --delete-expired-sessions
 ```
 
 ---
 
-# 🧪 Using the Workbench
+# 🧪 Running Tests
 
-## Step 1 — Define a Model
+Run the full test suite:
 
-Inside the model editor:
-
-```python
-class Author(models.Model):
-    name = models.CharField(max_length=100)
-    age = models.IntegerField()
+```bash
+python manage.py test
 ```
+
+If your `.env` points `DATABASE_URL` to a remote PostgreSQL database and you want to run tests locally against a temporary SQLite main database:
+
+```bash
+TEST_DB=$(mktemp /tmp/orm_wb_test_XXXXXX.sqlite3)
+DATABASE_URL="sqlite:///$TEST_DB" python manage.py test --verbosity=2
+rm -f "$TEST_DB"
+```
+
+The test suite covers:
+- Distinct safe SQLite files per session (no raw session keys on disk)
+- Default model/sample data initialization and database reuse
+- Independent inserts, updates, and deletes on default tables
+- Custom model isolation and identical custom model names across sessions
+- Session reset isolation and old DB file deletion
+- Expired session cleanup command and in-flight session protection
+- Explicit session termination (`terminate_session_service`)
+- 6-way concurrent request isolation (`ThreadPoolExecutor`)
+- AST & runtime security restrictions (imports, builtins, `.using()`, `.raw()`, `.extra()`, `cursor()`, `ATTACH DATABASE`, reserved `db_table`)
+- Malformed JSON, non-string inputs, empty/oversized code, invalid model preservation, empty tables, missing records, and corrupted session database handling
 
 ---
 
-## Step 2 — Compile
-
-The submitted model is:
-
-```text
-Python Code
-     ↓
-AST Validation
-     ↓
-Dynamic Model Creation
-     ↓
-Database Schema Creation
-```
-
----
-
-## Step 3 — Inspect the Database
-
-Explore:
-
-```text
-Table
-├── Columns
-├── Data Types
-├── Primary Key
-├── Foreign Keys
-└── Relationships
-```
-
----
-
-## Step 4 — Write an ORM Query
-
-Try:
-
-```python
-Author.objects.all()
-```
-
-Then:
-
-```python
-Author.objects.filter(age__gt=20)
-```
-
----
-
-## Step 5 — Experiment
-
-Progress from simple queries to advanced ORM concepts:
-
-```text
-Filtering
-   ↓
-Lookups
-   ↓
-Ordering
-   ↓
-Relationships
-   ↓
-select_related()
-   ↓
-prefetch_related()
-   ↓
-Aggregation
-   ↓
-Annotation
-   ↓
-Complex Queries
-```
-
----
-
-# 📚 ORM Learning Guide
-
-ORM Workbench is particularly useful for learning Django ORM incrementally.
-
-## Basic Queries
-
-```python
-Author.objects.all()
-
-Author.objects.get(id=1)
-
-Author.objects.filter(age__gte=18)
-
-Author.objects.exclude(age=20)
-
-Author.objects.create(
-    name="John",
-    age=25
-)
-```
-
----
-
-## Query Lookups
-
-Experiment with:
-
-- `exact`
-- `contains`
-- `icontains`
-- `startswith`
-- `endswith`
-- `gt`
-- `gte`
-- `lt`
-- `lte`
-- `in`
-- `isnull`
-
-Example:
-
-```python
-Author.objects.filter(
-    name__icontains="john"
-)
-```
-
----
-
-## QuerySet Operations
-
-Explore:
-
-```python
-order_by()
-values()
-values_list()
-distinct()
-exists()
-count()
-first()
-last()
-```
-
----
-
-## Relationships
-
-Practice:
-
-- `ForeignKey`
-- `ManyToManyField`
-- Reverse relationships
-- Related lookups
-
-Example:
-
-```python
-Book.objects.filter(
-    author__name="John"
-)
-```
-
----
-
-## Query Optimization
-
-Experiment with:
-
-```python
-Book.objects.select_related("author")
-```
-
-and:
-
-```python
-Author.objects.prefetch_related("books")
-```
-
-This makes ORM Workbench useful for understanding the **N+1 query problem** and Django relationship optimization.
-
----
-
-## Aggregation & Annotation
-
-Practice:
-
-```python
-Author.objects.annotate(
-    book_count=Count("book")
-)
-```
-
-And:
-
-```python
-Book.objects.aggregate(
-    total=Count("id")
-)
-```
-
----
-
-## Advanced ORM
-
-Explore:
-
-- `Q`
-- `F`
-- `Count`
-- `Sum`
-- `Avg`
-- `Min`
-- `Max`
-- `annotate()`
-- `aggregate()`
-- Subqueries
-- Conditional expressions
-
-Example:
-
-```python
-Author.objects.filter(
-    Q(age__gt=30) |
-    Q(name__icontains="john")
-)
-```
-
----
-
-# 💡 Example Experiments
-
-### Filtering
-
-```python
-Book.objects.filter(
-    title__icontains="django"
-)
-```
-
-### Ordering
-
-```python
-Book.objects.order_by("-published_date")
-```
-
-### Related Lookup
-
-```python
-Book.objects.filter(
-    author__name="John"
-)
-```
-
-### select_related
-
-```python
-Book.objects.select_related("author")
-```
-
-### Annotation
-
-```python
-Author.objects.annotate(
-    book_count=Count("book")
-)
-```
-
-### Q Objects
-
-```python
-Author.objects.filter(
-    Q(age__gt=30) |
-    Q(name__icontains="john")
-)
-```
-
----
-
-# 🔐 Security Notes
-
-ORM Workbench dynamically executes Python code supplied through the playground.
-
-The project therefore includes:
-
-```text
-Submitted Python
-       │
-       ▼
-   AST Parser
-       │
-       ▼
- AST Validator
-       │
-       ├── Restricted Nodes
-       ├── Restricted Imports
-       ├── Restricted Operations
-       └── Allowed Operations
-       │
-       ▼
- Controlled Execution
-```
-
-The validator is designed to prevent known restricted operations before execution.
-
-However:
-
-> ⚠️ **AST validation alone is not a complete security boundary for arbitrary Python execution.**
-
-Python's `exec()` and `eval()` can be dangerous when exposed to untrusted users.
-
-Therefore, ORM Workbench should primarily be used for:
-
-- Local development
-- Learning
-- ORM experimentation
-- Controlled environments
-- Demonstrations
-
-If deploying an arbitrary-code playground publicly, stronger isolation such as containers, restricted processes, resource limits, and network isolation should be considered.
-
----
-
-# 🎯 Why ORM Workbench?
-
-Traditional ORM experimentation often looks like:
-
-```text
-Create Project
-      ↓
-Create App
-      ↓
-Create Models
-      ↓
-Create Migrations
-      ↓
-Run Migrations
-      ↓
-Create Test Data
-      ↓
-Open Django Shell
-      ↓
-Write Query
-      ↓
-Inspect Result
-```
-
-ORM Workbench simplifies this into:
-
-```text
-Open Browser
-     ↓
-Define Model
-     ↓
-Compile
-     ↓
-Write Query
-     ↓
-Run
-     ↓
-Inspect
-```
-
-The goal is to make Django ORM experimentation **faster, visual, interactive, and easier to understand**.
-
----
-
-# 🎓 What You Can Learn
-
-Using this project, you can explore:
-
-```text
-Django Models
-      │
-      ├── Fields
-      ├── Relationships
-      └── Metadata
-            │
-            ▼
-        Django ORM
-            │
-            ├── QuerySets
-            ├── Lookups
-            ├── Filtering
-            ├── Relationships
-            ├── Aggregation
-            ├── Annotation
-            └── Optimization
-                    │
-                    ▼
-                SQL Database
-```
+# 🔐 Security Notes & Known Limitations
+
+> ⚠️ **Important:** A hardened subprocess with POSIX `rlimit`s, AST validation, restricted built-ins, and a SQLite authorizer is **significantly stronger** than in-process `exec()`, but **it is still not a complete container/kernel security boundary** against determined attackers on the public internet.
+
+Known limitations:
+1. **No kernel/network namespace or container isolation:** The subprocess worker runs under the same OS UID as the web server without seccomp, mount namespaces, network namespaces, or chroot. It can theoretically read world-readable files on the host if an unknown Python sandbox bypass were found, and `RLIMIT_NPROC` is intentionally not lowered because Linux counts it per UID across all workers/services. For public untrusted multi-tenant hosting, run the worker inside a locked-down container or microVM (e.g., Docker with `--network=none`, read-only rootfs, non-root user, or Firecracker/gVisor).
+2. **Per-request subprocess startup latency:** Spawning a short-lived Python + Django worker per `save_models`/`execute_query`/custom-model `inspect` adds startup overhead (~0.2–0.5s) in exchange for strong isolation and zero reverse-relation conflicts.
+3. **Configurable sandbox limits:** Override `SANDBOX_TIMEOUT_SECONDS`, `SANDBOX_CPU_LIMIT_SECONDS`, `SANDBOX_MEMORY_LIMIT_BYTES`, `SANDBOX_FSIZE_LIMIT_BYTES`, `SANDBOX_NOFILE_LIMIT`, or `SANDBOX_MAX_OUTPUT_BYTES` in Django settings if needed.
+4. **Main DB concurrency on SQLite:** Per-session SQLite files isolate concurrent users completely, while Django's `default` database stores `django_session`. Under heavy concurrent session-write traffic, PostgreSQL is recommended for the main `default` database.
+5. **Pre-existing `Book.genre` default:** Default seeded books omit `genre` (stored as empty string `""` because `Book.genre` has no `blank=True` / `default`). This does not affect queries but would fail `full_clean()` if a seeded `Book` is re-saved unmodified under strict validation.
 
 ---
 
@@ -1016,8 +307,6 @@ Django Models
   >
 </p>
 
----
-
 <p align="center">
   <img
     src="https://res.cloudinary.com/xpehvn66/image/upload/v1786135800/Screenshot_From_2026-08-08_02-19-07_jxdwhr.png"
@@ -1028,97 +317,9 @@ Django Models
 
 ---
 
-# 🎬 Demo
-
-A short looping GIF can make the README more interactive.
-
-The ideal recording:
-
-```text
-┌────────────────────┐
-│ Define Model       │
-└─────────┬──────────┘
-          ↓
-┌────────────────────┐
-│ Click Compile      │
-└─────────┬──────────┘
-          ↓
-┌────────────────────┐
-│ Table Created      │
-└─────────┬──────────┘
-          ↓
-┌────────────────────┐
-│ Write ORM Query    │
-└─────────┬──────────┘
-          ↓
-┌────────────────────┐
-│ Execute Query      │
-└─────────┬──────────┘
-          ↓
-┌────────────────────┐
-│ Results Displayed  │
-└────────────────────┘
-```
-
-A **5–10 second seamless loop** is enough to demonstrate the project's main workflow.
-
----
-
-# 🤝 Contributing
-
-Contributions are welcome.
-
-### 1. Fork the repository
-
-```bash
-git clone https://github.com/YOUR_USERNAME/orm-workbench.git
-```
-
-### 2. Create a feature branch
-
-```bash
-git checkout -b feature/new-feature
-```
-
-### 3. Make your changes
-
-### 4. Commit your changes
-
-```bash
-git add .
-git commit -m "feat: add new ORM feature"
-```
-
-### 5. Push the branch
-
-```bash
-git push origin feature/new-feature
-```
-
-### 6. Open a Pull Request
-
----
-
-# 🧹 Development Guidelines
-
-When contributing:
-
-- Keep views thin.
-- Keep business logic inside services.
-- Keep serialization responsibilities separate.
-- Validate dynamic code before execution.
-- Keep security restrictions explicit.
-- Use clear commit messages.
-- Document new ORM functionality.
-- Avoid unnecessary logic inside templates.
-
----
-
 # 📜 License
 
-This project is licensed under the MIT License.
-
-See the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
 
 ---
 
@@ -1127,25 +328,3 @@ See the [LICENSE](LICENSE) file for details.
 ## Ambadi Kannan M
 
 **Python Developer • Django Developer • Backend Enthusiast**
-
-<p align="center">
-
-⭐ If you found ORM Workbench useful, consider giving the repository a star!
-
-</p>
-
----
-
-<p align="center">
-
-### ⚡ ORM Workbench
-
-**Experiment with Django ORM. Understand what happens underneath.**
-
-</p>
-
-<div align="center">
-
-<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&color=0:063B42,12:00D9C0,25:00A6A6,40:005C68,60:07303A,80:061722,100:020B12&height=130&section=footer&animation=fadeIn"/>
-
-</div>

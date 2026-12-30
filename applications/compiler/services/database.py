@@ -1,7 +1,11 @@
+import logging
+
 from django.db import connection, transaction, IntegrityError
 
 from applications.compiler.models import Author, Book, Library
 from .session_db import get_current_session_connection
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_TABLE_NAMES = (
     'compiler_library_books',
@@ -133,7 +137,7 @@ def reset_default_tables(env=None, conn=None):
                 pages=447, published_date='1977-01-28', language='English'
             )
             b5 = Book.objects.using(alias).create(
-                title='And Then There Were None', isbn='9780007136834', author=a2,
+                title='And Then There Were None', isbn='9780007136834', author=a5,
                 pages=272, published_date='1939-11-06', language='English'
             )
 
@@ -150,13 +154,13 @@ def reset_default_tables(env=None, conn=None):
             l4.books.set([b2, b3])
             l5.books.set([b5, b4])
     except IntegrityError:
-        pass
+        logger.debug("Skipped duplicate default seed data for alias %s", alias, exc_info=True)
 
 
-def drop_temp_tables(conn=None, app_label=None):
+def drop_temp_tables(conn=None, app_label=None, is_session_db=False):
     conn = _resolve_connection(conn)
     vendor = conn.vendor
-    is_session_sqlite = vendor == 'sqlite' and conn.alias.startswith('session_')
+    is_session_sqlite = vendor == 'sqlite' and (is_session_db or conn.alias.startswith('session_'))
 
     with conn.cursor() as cursor:
         all_tables = conn.introspection.table_names(cursor)

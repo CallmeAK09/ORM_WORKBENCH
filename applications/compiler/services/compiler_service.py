@@ -1,28 +1,25 @@
-import ast
-import io
 import json
-import traceback
+import logging
 
 from django.core.exceptions import ValidationError
-from django.db import models
-from django.db.models import (
-    Avg, Sum, Min, Max, Count, F, Q, Case, When, Value,
-    Subquery, OuterRef, ExpressionWrapper, Exists,
-)
 from django.http import JsonResponse
 
-from .database import drop_temp_tables
-from .model_service import get_tables_data, inject_app_label
+from .model_service import get_tables_data
 from .session_db import (
+    SessionDatabaseError,
     clear_session_custom_models,
     delete_session_db,
     ensure_session_key,
     get_current_session_app_label,
     session_db_context,
 )
-from applications.compiler.models import Author, Book, Library
-from applications.compiler.sandbox.executor import capture_stdout, enforce_validation
-from applications.compiler.sandbox.validator import validate_code, format_validation_error
+from applications.compiler.sandbox.runner import run_in_sandbox
+from applications.compiler.sandbox.validator import (
+    format_validation_error,
+    validate_code,
+)
+
+logger = logging.getLogger(__name__)
 
 
 def clear_custom_models(app_label=None):
@@ -35,160 +32,112 @@ def clear_custom_models(app_label=None):
         clear_session_custom_models(target_label)
 
 
-def _build_env(session_conn):
-    return {
-        'models': models,
-        'connection': session_conn,
-        '__name__': 'applications.compiler.models',
-        'Author': Author,
-        'Book': Book,
-        'Library': Library,
-        'Avg': Avg,
-        'Sum': Sum,
-        'Min': Min,
-        'Max': Max,
-        'Count': Count,
-        'F': F,
-        'Q': Q,
-        'Case': Case,
-        'When': When,
-        'Value': Value,
-        'Subquery': Subquery,
-        'OuterRef': OuterRef,
-        'ExpressionWrapper': ExpressionWrapper,
-        'Exists': Exists,
-    }
+def _parse_json_code(request, field_name, empty_message):
+    try:
+        data = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None, JsonResponse(
+            {'status': 'error', 'output': 'Invalid JSON request body.'}, status=400
+        )
+
+    if not isinstance(data, dict):
+        return None, JsonResponse(
+            {'status': 'error', 'output': 'Request body must be a JSON object.'}, status=400
+        )
+
+    code = data.get(field_name, '')
+    if not isinstance(code, str):
+        return None, JsonResponse(
+            {'status': 'error', 'output': f"'{field_name}' must be a string."}, status=400
+        )
+
+    if not code.strip():
+        return None, JsonResponse({'status': 'error', 'output': empty_message})
+
+    return code, None
+
+
+def _format_user_error(exc):
+    if isinstance(exc, ValidationError):
+        return format_validation_error(exc)
+    if isinstance(exc, SessionDatabaseError):
+        return str(exc)
+    logger.exception("Unexpected error in ORM compiler service")
+    return "An unexpected error occurred while executing your code."
 
 
 def save_model_service(request):
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'Invalid method'}, status=405)
 
+    raw_models_code, err_response = _parse_json_code(
+        request, 'models_code', 'Model code cannot be empty.'
+    )
+    if err_response is not None:
+        return err_response
+
+    is_valid, msg = validate_code(raw_models_code)
+    if not is_valid:
+        return JsonResponse({'status': 'error', 'output': msg})
+
     try:
-        data = json.loads(request.body)
-        raw_models_code = data.get('models_code', '')
-
-        is_valid, msg = validate_code(raw_models_code)
-        if not is_valid:
-            return JsonResponse({'status': 'error', 'output': msg})
-
         session_key = ensure_session_key(request)
 
         with session_db_context(session_key) as sdb:
-            models_code = inject_app_label(raw_models_code, app_label=sdb.app_label)
             old_code = request.session.get('temp_models_code', '')
+            result = run_in_sandbox(
+                mode='save_models',
+                db_path=sdb.db_path,
+                app_label=sdb.app_label,
+                models_code=raw_models_code,
+                old_models_code=old_code,
+            )
 
-            env = _build_env(sdb.connection)
-            clear_custom_models(sdb.app_label)
+            if result.get('status') == 'success':
+                request.session['temp_models_code'] = raw_models_code
+                if not request.session.get('db_initialized', False):
+                    request.session['db_initialized'] = True
+                request.session.modified = True
 
-            # Compile and validate model code before dropping existing custom tables
-            with enforce_validation():
-                exec(models_code, env)
+        return JsonResponse(result)
 
-            if raw_models_code != old_code:
-                drop_temp_tables(conn=sdb.connection, app_label=sdb.app_label)
-
-            request.session['temp_models_code'] = raw_models_code
-            if not request.session.get('db_initialized', False):
-                request.session['db_initialized'] = True
-            request.session.modified = True
-
-            tables_data = get_tables_data(env, conn=sdb.connection)
-
-        return JsonResponse({
-            'status': 'success',
-            'message': 'Models saved successfully.',
-            'tables_data': tables_data,
-        })
-
-    except ValidationError as e:
-        return JsonResponse({'status': 'error', 'output': format_validation_error(e)})
-    except Exception:
-        return JsonResponse({'status': 'error', 'output': traceback.format_exc()})
+    except Exception as exc:
+        return JsonResponse({'status': 'error', 'output': _format_user_error(exc)})
 
 
 def execute_query_service(request):
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'Invalid method'}, status=405)
 
+    query_code, err_response = _parse_json_code(
+        request, 'query', 'Query cannot be empty.'
+    )
+    if err_response is not None:
+        return err_response
+
+    is_valid, msg = validate_code(query_code)
+    if not is_valid:
+        return JsonResponse({'status': 'error', 'output': msg})
+
     try:
-        data = json.loads(request.body)
-        query_code = data.get('query', '')
-
-        is_valid, msg = validate_code(query_code)
-        if not is_valid:
-            return JsonResponse({'status': 'error', 'output': msg})
-
         session_key = ensure_session_key(request)
 
         with session_db_context(session_key) as sdb:
-            session_conn = sdb.connection
-            env = _build_env(session_conn)
-
-            clear_custom_models(sdb.app_label)
-
             temp_models_code = request.session.get('temp_models_code', '')
-            if temp_models_code:
-                scoped_models_code = inject_app_label(temp_models_code, app_label=sdb.app_label)
-                exec(scoped_models_code, env)
-                get_tables_data(env, conn=session_conn)
-
-            # Pre-compile any custom models defined directly in the query to ensure their tables exist
-            try:
-                tree = ast.parse(query_code)
-                class_nodes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
-                if class_nodes:
-                    class_source = ast.unparse(ast.Module(body=class_nodes, type_ignores=[]))
-                    scoped_class_source = inject_app_label(class_source, app_label=sdb.app_label)
-                    exec(compile(scoped_class_source, filename='<string>', mode='exec'), env)
-                    get_tables_data(env, conn=session_conn)
-                    # Remove pre-compiled classes from this session's app registry so
-                    # executing the query body doesn't trigger a duplicate registration warning.
-                    from django.apps import apps
-                    app_models = apps.all_models.get(sdb.app_label, {})
-                    for node in class_nodes:
-                        app_models.pop(node.name.lower(), None)
-            except Exception:
-                pass
-
-            # Scope inline model classes inside the query itself to this session's app_label
-            scoped_query_code = inject_app_label(query_code, app_label=sdb.app_label)
-
-            # Capture SQL queries executed against this session's connection only
-            session_conn.force_debug_cursor = True
-            session_conn.queries_log.clear()
-
-            with enforce_validation():
-                output_buffer = io.StringIO()
-                with capture_stdout(output_buffer):
-                    try:
-                        result = eval(scoped_query_code, env)
-                        if result is not None:
-                            # Evaluate QuerySet or raw query generators to ensure queries run and print result
-                            if hasattr(result, '_fetch_all'):
-                                list(result)
-                            print(result)
-                    except SyntaxError:
-                        exec(scoped_query_code, env)
-
-            output = output_buffer.getvalue()
-
-            sql_queries = [q.get('sql') for q in session_conn.queries if q.get('sql')]
-            if sql_queries:
-                output += "\n\n--- Generated SQL ---"
-                for idx, sql in enumerate(sql_queries, 1):
-                    output += f"\nQuery {idx}:\n{sql}\n"
-
+            result = run_in_sandbox(
+                mode='execute_query',
+                db_path=sdb.db_path,
+                app_label=sdb.app_label,
+                models_code=temp_models_code,
+                query_code=query_code,
+            )
             if not request.session.get('db_initialized', False):
                 request.session['db_initialized'] = True
-            tables_data = get_tables_data(env, conn=session_conn)
 
-        return JsonResponse({'status': 'success', 'output': output, 'tables_data': tables_data})
+        return JsonResponse(result)
 
-    except ValidationError as e:
-        return JsonResponse({'status': 'error', 'output': format_validation_error(e)})
-    except Exception:
-        return JsonResponse({'status': 'error', 'output': traceback.format_exc()})
+    except Exception as exc:
+        return JsonResponse({'status': 'error', 'output': _format_user_error(exc)})
 
 
 def reset_session_service(request):
@@ -223,21 +172,33 @@ def build_context_service(request):
     session_key = ensure_session_key(request)
     temp_models_code = request.session.get('temp_models_code', '')
 
-    with session_db_context(session_key) as sdb:
-        if not request.session.get('db_initialized', False):
-            request.session['db_initialized'] = True
+    try:
+        with session_db_context(session_key) as sdb:
+            if not request.session.get('db_initialized', False):
+                request.session['db_initialized'] = True
 
-        env = None
-        if temp_models_code:
-            scoped_models_code = inject_app_label(temp_models_code, app_label=sdb.app_label)
-            clear_custom_models(sdb.app_label)
-            env = _build_env(sdb.connection)
-            try:
-                exec(scoped_models_code, env)
-            except Exception:
-                pass
-
-        tables_data = get_tables_data(env, conn=sdb.connection)
+            if temp_models_code:
+                # Run saved custom model inspection inside the isolated worker
+                # so user code never executes inside the main Django process.
+                result = run_in_sandbox(
+                    mode='inspect',
+                    db_path=sdb.db_path,
+                    app_label=sdb.app_label,
+                    models_code=temp_models_code,
+                )
+                if result.get('status') == 'success' and 'tables_data' in result:
+                    tables_data = result['tables_data']
+                else:
+                    tables_data = get_tables_data(None, conn=sdb.connection)
+            else:
+                tables_data = get_tables_data(None, conn=sdb.connection)
+    except SessionDatabaseError as exc:
+        logger.warning("Session database error while building context: %s", exc)
+        return {
+            'tables_data': [],
+            'temp_models_code': temp_models_code,
+            'session_db_error': str(exc),
+        }
 
     return {
         'tables_data': tables_data,

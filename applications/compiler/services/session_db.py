@@ -3,17 +3,21 @@ import contextvars
 import hashlib
 import logging
 import re
+import sqlite3
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 from django.apps import apps
 from django.conf import settings
-from django.contrib.sessions.models import Session
-from django.db import connections
+from django.db import DatabaseError, connections
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
+
+
+class SessionDatabaseError(Exception):
+    """Raised when a session SQLite database is corrupted or inaccessible."""
 
 DEFAULT_APP_LABEL = "compiler"
 SESSION_APP_LABEL_PREFIX = "compiler_s_"
@@ -313,7 +317,15 @@ def session_db_context(session_key: str, initialize: bool = True):
                 if initialize:
                     from .database import initialize_session_database
 
-                    initialize_session_database(conn)
+                    try:
+                        initialize_session_database(conn)
+                    except (DatabaseError, sqlite3.DatabaseError, OSError) as exc:
+                        logger.exception(
+                            "Failed to initialize session database for alias %s", alias
+                        )
+                        raise SessionDatabaseError(
+                            "Your session database is corrupted or inaccessible. Please reset your session."
+                        ) from exc
 
                 yield SessionDBInfo(
                     session_key=session_key,
@@ -393,6 +405,8 @@ def cleanup_expired_session_dbs(delete_expired_sessions: bool = False) -> dict:
         "errors": [],
         "expired_sessions_deleted": 0,
     }
+
+    from django.contrib.sessions.models import Session
 
     if not db_dir.exists():
         if delete_expired_sessions:

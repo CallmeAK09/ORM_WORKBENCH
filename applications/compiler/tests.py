@@ -299,8 +299,8 @@ class SessionDatabaseIsolationTests(SessionDatabaseIsolationMixin, TestCase):
             "success",
         )
 
-        # Reset Session A
-        resp = client_a.get(reverse("reset"))
+        # Reset Session A via POST
+        resp = client_a.post(reverse("reset"))
         self.assertEqual(resp.status_code, 302)
 
         # Old DB file for A must be removed
@@ -443,6 +443,279 @@ class SessionDatabaseIsolationTests(SessionDatabaseIsolationMixin, TestCase):
 
     def test_delete_session_db_is_safe_when_missing(self):
         self.assertFalse(delete_session_db("nonexistent_session_key_123"))
+
+    def test_security_blocks_dangerous_imports_and_sandbox_escapes(self):
+        client = self._new_client()
+        blocked_snippets = [
+            "import os",
+            "from django.core.management import call_command",
+            "from django.db import connection",
+            "from django.db import connections",
+            "from applications.compiler.views import compiler_view",
+            "from django.db.models import *",
+            "from . import models",
+            "open('/etc/passwd')",
+            "delattr(Author, 'name')",
+            "vars(Author)",
+            "type('Evil', (), {})",
+            "Author.objects.raw('SELECT 1')",
+            "Author.objects.extra(select={'x': '1'})",
+            "connection.cursor().execute(\"ATTACH DATABASE '/tmp/x.db' AS other\")",
+            "connection.settings_dict",
+        ]
+        for snippet in blocked_snippets:
+            res = self._execute(client, snippet)
+            self.assertEqual(res["status"], "error", f"Snippet was not blocked: {snippet}")
+            self.assertIn("Security error", res["output"], f"Missing security error for: {snippet}")
+
+        # Allowed safe ORM imports continue to work
+        ok_res = self._execute(
+            client,
+            "from django.db.models import Count\nprint(Author.objects.aggregate(total=Count('id'))['total'])",
+        )
+        self.assertEqual(ok_res["status"], "success")
+        self.assertIn("5", ok_res["output"])
+
+        # Read-only connection metadata remains safe
+        ro_res = self._execute(client, "connection.vendor")
+        self.assertEqual(ro_res["status"], "success")
+        self.assertIn("sqlite", ro_res["output"])
+
+    def test_security_blocks_reserved_db_table_names(self):
+        client = self._new_client()
+        for reserved in ("compiler_author", "compiler_book", "sqlite_master"):
+            code = (
+                "class Hijack(models.Model):\n"
+                "    name = models.CharField(max_length=50)\n"
+                "    class Meta:\n"
+                f"        db_table = '{reserved}'\n"
+            )
+            res = self._save_models(client, code)
+            self.assertEqual(res["status"], "error")
+            self.assertIn("Reserved table name", res["output"])
+
+    def test_error_handling_malformed_empty_oversized_and_no_tracebacks(self):
+        client = self._new_client()
+
+        # Malformed JSON
+        bad_json = client.post(
+            reverse("execute_query"),
+            data="{not json",
+            content_type="application/json",
+        )
+        self.assertEqual(bad_json.status_code, 400)
+        self.assertIn("Invalid JSON", bad_json.json()["output"])
+
+        # Non-object JSON
+        list_json = client.post(
+            reverse("save_models"),
+            data="[]",
+            content_type="application/json",
+        )
+        self.assertEqual(list_json.status_code, 400)
+        self.assertIn("JSON object", list_json.json()["output"])
+
+        # Non-string field value
+        int_code = client.post(
+            reverse("execute_query"),
+            data=json.dumps({"query": 123}),
+            content_type="application/json",
+        )
+        self.assertEqual(int_code.status_code, 400)
+        self.assertIn("must be a string", int_code.json()["output"])
+
+        # Empty inputs
+        self.assertEqual(self._execute(client, "   ")["status"], "error")
+        self.assertEqual(self._save_models(client, "")["status"], "error")
+
+        # Oversized input
+        big_res = self._execute(client, "x = '" + ("a" * 50_001) + "'")
+        self.assertEqual(big_res["status"], "error")
+        self.assertIn("maximum allowed length", big_res["output"])
+
+        # Runtime errors should be concise and not leak server stack tracebacks
+        err_res = self._execute(client, "Author.objects.get(id=99999)")
+        self.assertEqual(err_res["status"], "error")
+        self.assertIn("DoesNotExist", err_res["output"])
+        self.assertNotIn("Traceback (most recent call last)", err_res["output"])
+
+        # Non-POST requests return 405
+        self.assertEqual(client.get(reverse("save_models")).status_code, 405)
+        self.assertEqual(client.get(reverse("execute_query")).status_code, 405)
+
+    def test_empty_table_does_not_reseed_on_reload(self):
+        client = self._new_client()
+        self.assertEqual(self._execute(client, "Author.objects.all().delete()")["status"], "success")
+        page = client.get(reverse("compiler"))
+        self.assertEqual(page.status_code, 200)
+        author_table = self._get_table(page.context["tables_data"], "Author")
+        self.assertEqual(author_table["records"], [])
+        self.assertTrue(self._execute(client, "Author.objects.count()")["output"].startswith("0"))
+
+    def test_invalid_model_save_preserves_previous_model_and_data(self):
+        client = self._new_client()
+        valid_code = "class Course(models.Model):\n    title = models.CharField(max_length=80)\n"
+        self.assertEqual(self._save_models(client, valid_code)["status"], "success")
+        self.assertEqual(self._execute(client, "Course.objects.create(title='Django 101')")["status"], "success")
+
+        bad_code = "class Course(models.Model):\n    title = models.CharField(\n"
+        bad_res = self._save_models(client, bad_code)
+        self.assertEqual(bad_res["status"], "error")
+        self.assertIn("Syntax error", bad_res["output"])
+
+        # Previous model definition and data remain intact
+        self.assertEqual(client.session["temp_models_code"], valid_code)
+        chk = self._execute(client, "list(Course.objects.values_list('title', flat=True))")
+        self.assertEqual(chk["status"], "success")
+        self.assertIn("Django 101", chk["output"])
+
+    def test_corrupted_session_database_handled_gracefully(self):
+        client = self._new_client()
+        db_path = get_session_db_path(client.session.session_key)
+        db_path.write_bytes(b"this is definitely not a valid sqlite database")
+
+        res = self._execute(client, "Author.objects.count()")
+        self.assertEqual(res["status"], "error")
+        self.assertIn("corrupted", res["output"].lower())
+
+        page = client.get(reverse("compiler"))
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("session_db_error", page.context)
+        html = page.content.decode("utf-8")
+        self.assertIn("session-db-error", html)
+        self.assertIn("corrupted", html.lower())
+        # Must not leak filesystem paths or DB filenames
+        self.assertNotIn(str(db_path), html)
+        self.assertNotIn(db_path.name, html)
+
+    def test_seed_data_books_match_expected_authors(self):
+        client = self._new_client()
+        res = self._execute(
+            client,
+            "dict(Book.objects.select_related('author').values_list('title', 'author__name'))",
+        )
+        self.assertEqual(res["status"], "success")
+        expected = {
+            "Harry Potter": "J.K. Rowling",
+            "Game of Thrones": "George R.R. Martin",
+            "The Hobbit": "J.R.R. Tolkien",
+            "The Shining": "Stephen King",
+            "And Then There Were None": "Agatha Christie",
+        }
+        for title, author in expected.items():
+            self.assertIn(f"'{title}': '{author}'", res["output"])
+
+    def test_reset_requires_post_and_csrf(self):
+        client = self._new_client()
+        self.assertEqual(
+            self._execute(client, "Author.objects.create(name='Keep', email='keep@example.com')")["status"],
+            "success",
+        )
+
+        # GET must be rejected and must not reset session data
+        get_resp = client.get(reverse("reset"))
+        self.assertEqual(get_resp.status_code, 405)
+        self.assertTrue(
+            self._execute(client, "Author.objects.filter(email='keep@example.com').count()")["output"].startswith("1")
+        )
+
+        # POST without CSRF token must be rejected
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.cookies = client.cookies
+        post_no_csrf = csrf_client.post(reverse("reset"))
+        self.assertEqual(post_no_csrf.status_code, 403)
+        self.assertTrue(
+            self._execute(client, "Author.objects.filter(email='keep@example.com').count()")["output"].startswith("1")
+        )
+
+    def test_reverse_relation_isolation_with_identical_related_name(self):
+        client_a = self._new_client()
+        client_b = self._new_client()
+
+        review_model = (
+            "class Review(models.Model):\n"
+            "    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name='reviews')\n"
+            "    note = models.CharField(max_length=100)\n"
+        )
+        self.assertEqual(self._save_models(client_a, review_model)["status"], "success")
+        self.assertEqual(self._save_models(client_b, review_model)["status"], "success")
+
+        self.assertEqual(
+            self._execute(
+                client_a,
+                "b = Book.objects.get(isbn='9780747532699')\nReview.objects.create(book=b, note='SessionA Review')",
+            )["status"],
+            "success",
+        )
+        self.assertEqual(
+            self._execute(
+                client_b,
+                "b = Book.objects.get(isbn='9780747532699')\nReview.objects.create(book=b, note='SessionB Review')",
+            )["status"],
+            "success",
+        )
+
+        chk_a = self._execute(
+            client_a,
+            "list(Book.objects.get(isbn='9780747532699').reviews.values_list('note', flat=True))",
+        )
+        chk_b = self._execute(
+            client_b,
+            "list(Book.objects.get(isbn='9780747532699').reviews.values_list('note', flat=True))",
+        )
+        self.assertEqual(chk_a["status"], "success")
+        self.assertEqual(chk_b["status"], "success")
+        self.assertIn("SessionA Review", chk_a["output"])
+        self.assertNotIn("SessionB Review", chk_a["output"])
+        self.assertIn("SessionB Review", chk_b["output"])
+        self.assertNotIn("SessionA Review", chk_b["output"])
+
+    def test_sandbox_blocks_format_attribute_traversal(self):
+        client = self._new_client()
+        for snippet in (
+            "'{0.__class__}'.format(Author)",
+            "'{a.__class__}'.format_map({'a': Author})",
+        ):
+            res = self._execute(client, snippet)
+            self.assertEqual(res["status"], "error", f"Format bypass not blocked: {snippet}")
+            self.assertIn("Security error", res["output"])
+
+    def test_sandbox_enforces_timeout_memory_and_output_limits(self):
+        client = self._new_client()
+
+        with override_settings(SANDBOX_TIMEOUT_SECONDS=1.5, SANDBOX_CPU_LIMIT_SECONDS=2):
+            loop_res = self._execute(client, "while True:\n    pass")
+        self.assertEqual(loop_res["status"], "error")
+        self.assertTrue(
+            "timed out" in loop_res["output"].lower() or "cpu time limit" in loop_res["output"].lower(),
+            loop_res["output"],
+        )
+
+        mem_res = self._execute(client, "x = 'a' * (400 * 1024 * 1024)")
+        self.assertEqual(mem_res["status"], "error")
+        self.assertTrue(
+            "memory" in mem_res["output"].lower() or "resource limit" in mem_res["output"].lower(),
+            mem_res["output"],
+        )
+
+        out_res = self._execute(client, "print('x' * 200000)")
+        self.assertEqual(out_res["status"], "success")
+        self.assertIn("truncated", out_res["output"].lower())
+
+        # Subsequent normal queries continue working cleanly after terminated runs
+        ok = self._execute(client, "Author.objects.count()")
+        self.assertEqual(ok["status"], "success")
+        self.assertTrue(ok["output"].startswith("5"))
+
+    def test_many_to_many_and_sql_logging_work_in_subprocess(self):
+        client = self._new_client()
+        res = self._execute(
+            client,
+            "[(l.name, l.books.count()) for l in Library.objects.order_by('name')[:2]]",
+        )
+        self.assertEqual(res["status"], "success")
+        self.assertIn("Central Library", res["output"])
+        self.assertIn("--- Generated SQL ---", res["output"])
 
 
 class SessionDatabaseConcurrencyTests(SessionDatabaseIsolationMixin, TransactionTestCase):
