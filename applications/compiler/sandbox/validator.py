@@ -1,19 +1,45 @@
 import ast
 
 
-BANNED_FUNCTIONS = [
-    'open', 'eval', '__import__', 'exec', 'getattr', 'setattr',
-    'globals', 'locals', 'compile', 'input', 'breakpoint',
-]
+MAX_CODE_LENGTH = 50_000
 
-BANNED_ATTRIBUTES = {'using'}
+BANNED_FUNCTIONS = frozenset({
+    'open', 'eval', '__import__', 'exec', 'getattr', 'setattr', 'delattr',
+    'globals', 'locals', 'vars', 'dir', 'type', 'compile', 'input',
+    'breakpoint', 'memoryview', 'exit', 'quit', 'help',
+})
 
-BANNED_IMPORT_PREFIXES = (
-    'django.db.connections',
-    'django.conf',
-    'django.contrib.sessions',
-    'applications.compiler.services',
+BANNED_ATTRIBUTES = frozenset({
+    'using', 'raw', 'extra', 'cursor', 'execute', 'executemany',
+    'executescript', 'schema_editor', 'connections', 'settings_dict',
+    'save_base', 'format', 'format_map',
+})
+
+ALLOWED_IMPORT_PREFIXES = (
+    'django.db.models',
+    'django.core.exceptions',
+    'django.utils.timezone',
+    'applications.compiler.models',
 )
+
+# Specific `from <module> import <name>` pairs permitted outside ALLOWED_IMPORT_PREFIXES
+ALLOWED_FROM_IMPORTS = {
+    'django.db': frozenset({'models', 'IntegrityError', 'DatabaseError', 'DataError'}),
+}
+
+
+def is_import_allowed(module_name: str, imported_name: str | None = None) -> bool:
+    """
+    Shared allowlist check used by both AST validation and the restricted runtime
+    __import__ wrapper.
+    """
+    if not module_name:
+        return False
+    if any(module_name == p or module_name.startswith(p + ".") for p in ALLOWED_IMPORT_PREFIXES):
+        return True
+    if imported_name and module_name in ALLOWED_FROM_IMPORTS:
+        return imported_name in ALLOWED_FROM_IMPORTS[module_name]
+    return False
 
 
 class SecurityException(Exception):
@@ -23,22 +49,20 @@ class SecurityException(Exception):
 class ASTValidator(ast.NodeVisitor):
     def visit_Import(self, node):
         for alias in node.names:
-            if not alias.name.startswith("django"):
-                raise SecurityException("Importing modules other than 'django' is not allowed.")
-            if any(alias.name == p or alias.name.startswith(p + ".") for p in BANNED_IMPORT_PREFIXES):
+            if not is_import_allowed(alias.name):
                 raise SecurityException(f"Importing '{alias.name}' is not allowed.")
 
     def visit_ImportFrom(self, node):
-        if not node.module or (
-            not node.module.startswith("django") and not node.module.startswith("applications.")
-        ):
-            raise SecurityException("Importing modules other than 'django' or app packages is not allowed.")
-        if any(node.module == p or node.module.startswith(p + ".") for p in BANNED_IMPORT_PREFIXES):
-            raise SecurityException(f"Importing from '{node.module}' is not allowed.")
+        if node.level and node.level > 0:
+            raise SecurityException("Relative imports are not allowed.")
+        module = node.module or ""
         for alias in node.names:
-            full_name = f"{node.module}.{alias.name}"
-            if any(full_name == p or full_name.startswith(p + ".") for p in BANNED_IMPORT_PREFIXES):
-                raise SecurityException(f"Importing '{alias.name}' from '{node.module}' is not allowed.")
+            if alias.name == "*":
+                raise SecurityException("Wildcard imports are not allowed.")
+            if not is_import_allowed(module, alias.name):
+                raise SecurityException(
+                    f"Importing '{alias.name}' from '{module}' is not allowed."
+                )
 
     def visit_Call(self, node):
         if isinstance(node.func, ast.Name):
@@ -50,13 +74,21 @@ class ASTValidator(ast.NodeVisitor):
         if node.attr.startswith("__"):
             raise SecurityException("Unable to use dunder(magic) methods.")
         if node.attr in BANNED_FUNCTIONS:
-            raise SecurityException(f"The use of the '{node.attr}' method is blocked to prevent raw SQL execution.")
+            raise SecurityException(
+                f"The use of the '{node.attr}' method is blocked to prevent unauthorized operations."
+            )
         if node.attr in BANNED_ATTRIBUTES:
-            raise SecurityException(f"The use of the '{node.attr}' method is blocked to preserve session isolation.")
+            raise SecurityException(
+                f"The use of the '{node.attr}' attribute/method is blocked to preserve sandbox and session isolation."
+            )
         self.generic_visit(node)
 
 
 def validate_code(code_string):
+    if not isinstance(code_string, str):
+        return False, "Input error : Code must be a string."
+    if len(code_string) > MAX_CODE_LENGTH:
+        return False, f"Input error : Code exceeds maximum allowed length ({MAX_CODE_LENGTH} characters)."
     try:
         tree = ast.parse(code_string)
         validator = ASTValidator()
@@ -66,8 +98,10 @@ def validate_code(code_string):
         return False, f"Syntax error : {e}"
     except SecurityException as e:
         return False, f"Security error : {e}"
+    except (RecursionError, MemoryError):
+        return False, "Input error : Code structure is too deeply nested or large to validate."
     except Exception as e:
-        return False, f"Exception : {e}"
+        return False, f"Validation failed : {type(e).__name__}: {e}"
 
 
 def format_validation_error(e):

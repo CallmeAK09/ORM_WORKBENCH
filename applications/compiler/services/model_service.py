@@ -1,10 +1,14 @@
 import ast
+import logging
 
 from django.db import models, connection
 
 from applications.compiler.serializers.serializer import get_field_names, get_record_dict
 from applications.compiler.models import Author, Book, Library
+from .database import NON_CUSTOM_TABLES
 from .session_db import get_current_session_connection
+
+logger = logging.getLogger(__name__)
 
 
 def _is_model_base(base_node) -> bool:
@@ -38,15 +42,27 @@ def _set_meta_app_label(class_node: ast.ClassDef, app_label: str) -> None:
         class_node.body.append(meta_node)
         return
 
-    # Replace any existing app_label assignment inside Meta, or append one
+    # Replace any existing app_label assignment inside Meta, or append one.
+    # Also prevent custom models from targeting default or SQLite internal tables.
     replaced = False
     for idx, stmt in enumerate(meta_node.body):
-        if isinstance(stmt, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "app_label" for t in stmt.targets
-        ):
-            meta_node.body[idx] = app_label_assign
-            replaced = True
-            break
+        if isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name) and target.id == "app_label":
+                    meta_node.body[idx] = app_label_assign
+                    replaced = True
+                elif isinstance(target, ast.Name) and target.id == "db_table":
+                    if (
+                        isinstance(stmt.value, ast.Constant)
+                        and isinstance(stmt.value.value, str)
+                    ):
+                        requested_table = stmt.value.value.strip().lower()
+                        if requested_table in NON_CUSTOM_TABLES or requested_table.startswith("sqlite_"):
+                            raise ValueError(
+                                f"Reserved table name '{stmt.value.value}' cannot be used by a custom model."
+                            )
+                    else:
+                        raise ValueError("Meta.db_table must be a string literal.")
 
     if not replaced:
         meta_node.body.append(app_label_assign)
@@ -134,8 +150,13 @@ def get_tables_data(env=None, conn=None):
                         with conn.schema_editor() as schema_editor:
                             try:
                                 schema_editor.add_field(obj, field)
-                            except Exception:
-                                pass
+                            except Exception as exc:
+                                logger.warning(
+                                    "Failed to add column '%s' to table '%s': %s",
+                                    field.column,
+                                    table_name,
+                                    exc,
+                                )
 
             try:
                 instances = (
@@ -146,7 +167,8 @@ def get_tables_data(env=None, conn=None):
                 )
 
                 records = [get_record_dict(inst, obj) for inst in instances]
-            except Exception:
+            except Exception as exc:
+                logger.warning("Failed to fetch records for model '%s': %s", name, exc)
                 records = []
 
             tables_data.append({
