@@ -1,7 +1,7 @@
-# High-Level Design (HLD) — ORM Workbench
+# High-Level Design (HLD) — QuerySet
 
 ## 1. System Overview
-ORM Workbench is a browser-based interactive Django ORM playground. Users define custom Django models, inspect dynamically generated database tables, execute ORM queries, and view generated SQL against an isolated SQLite database bound to their browser session.
+QuerySet is a browser-based interactive Django ORM playground. Users define custom Django models, inspect dynamically generated database tables, execute ORM queries, and view generated SQL against an isolated SQLite database bound to their browser session.
 
 The application retains a modular Django monolith architecture with no frontend build pipeline, no microservices, and clear separation between:
 - **Web/API layer** (`config/`, `applications/*/views.py`)

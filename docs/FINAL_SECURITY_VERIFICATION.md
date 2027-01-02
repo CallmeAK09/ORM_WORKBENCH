@@ -1,4 +1,4 @@
-# Final Independent Security Verification — ORM Workbench
+# Final Independent Security Verification — QuerySet
 
 **Branch:** `feat/security`
 **Verification Date:** 2026-12-31 (updated post-remediation)

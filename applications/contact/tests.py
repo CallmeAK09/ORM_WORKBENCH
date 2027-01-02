@@ -65,7 +65,7 @@ class ContactFormTests(TestCase):
         sent = mail.outbox[0]
         self.assertEqual(sent.to, ["contact.ormworkbench@gmail.com"])
         self.assertEqual(sent.reply_to, ["jane@example.com"])
-        self.assertEqual(sent.subject, "[ORM Workbench] Bug Report – Filter query bug")
+        self.assertEqual(sent.subject, "[QuerySet] Bug Report – Filter query bug")
         self.assertIn("Jane Developer", sent.body)
         self.assertIn("jane@example.com", sent.body)
         self.assertIn("Bug Report", sent.body)

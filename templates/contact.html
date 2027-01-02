@@ -4,10 +4,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Contact — ORM Workbench</title>
-<meta name="description" content="Contact ORM Workbench to report bugs, request features, share feedback, or send general inquiries.">
+<title>Contact — QuerySet</title>
+<meta name="description" content="Contact QuerySet to report bugs, request features, share feedback, or send general inquiries.">
 {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect x='2' y='2' width='30' height='30' rx='7' fill='%23050a0f'/%3E%3Cpath d='M17 6 L28 17 L17 28 L6 17 Z' fill='none' stroke='%2300f5ff' stroke-width='2'/%3E%3Cpath d='M14.5 11 L21 17 L14.5 23' fill='none' stroke='%2300ff9f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='17' cy='17' r='2.6' fill='%2300f5ff'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" sizes="32x32" href="{% static 'images/favicon-32x32.png' %}">
+<link rel="icon" type="image/png" sizes="64x64" href="{% static 'images/favicon.png' %}">
+<link rel="apple-touch-icon" href="{% static 'images/logo-mark.png' %}">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
 {% include "partials/adsense_head.html" %}
 <script>
@@ -124,10 +126,11 @@ nav.orm-nav::after {
   display: flex; align-items: center; gap: 9px;
   text-decoration: none; flex-shrink: 0; user-select: none;
 }
-.orm-logo-icon { width: 30px; height: 30px; flex-shrink: 0; }
+.orm-logo-icon { width: 32px; height: 32px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.orm-logo-icon img,
 .orm-logo-icon svg {
-  width: 30px; height: 30px;
-  filter: drop-shadow(0 0 7px rgba(0,245,255,0.8));
+  width: 32px; height: 32px; object-fit: contain;
+  filter: drop-shadow(0 0 7px rgba(0,245,255,0.75));
 }
 .orm-logo-label { display: flex; flex-direction: column; }
 .orm-logo-text {
@@ -462,15 +465,10 @@ nav.orm-footer-links a:hover { color: var(--neon-cyan); }
 <nav class="orm-nav">
   <a href="{% url 'compiler' %}" class="orm-logo">
     <div class="orm-logo-icon">
-      <svg viewBox="0 0 34 34" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="2" y="2" width="30" height="30" rx="7" fill="#050a0f"/>
-        <path d="M17 6 L28 17 L17 28 L6 17 Z" fill="none" stroke="#00f5ff" stroke-width="2"/>
-        <path d="M14.5 11 L21 17 L14.5 23" fill="none" stroke="#00ff9f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="17" cy="17" r="2.6" fill="#00f5ff"/>
-      </svg>
+      <img src="{% static 'images/logo-mark.png' %}" alt="QuerySet logo" width="32" height="32">
     </div>
     <div class="orm-logo-label">
-      <span class="orm-logo-text">ORM Workbench</span>
+      <span class="orm-logo-text">QuerySet</span>
       <span class="orm-logo-sub">Django &middot; Console</span>
     </div>
   </a>
@@ -496,7 +494,7 @@ nav.orm-footer-links a:hover { color: var(--neon-cyan); }
     <h1 class="contact-title">Found an issue or have feedback? Contact us!</h1>
     <p class="contact-subtitle">
       We'd love to hear from you. Report bugs, share suggestions, request features,
-      or send us general feedback to help improve ORM Workbench.
+      or send us general feedback to help improve QuerySet.
     </p>
     <p class="contact-direct">
       Direct email: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>

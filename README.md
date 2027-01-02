@@ -4,7 +4,7 @@
 
 </div>
 
-# ⚡ ORM Workbench
+# ⚡ QuerySet
 
 ### Interactive Browser-Based Django ORM Playground
 
@@ -36,7 +36,7 @@
 <p align="center">
   <img
     src="https://res.cloudinary.com/xpehvn66/image/upload/v1786135608/Screenshot_From_2026-08-08_02-13-53_zefyyg.png"
-    alt="ORM Workbench Compiler Interface"
+    alt="QuerySet Compiler Interface"
     width="100%"
   >
 </p>
@@ -163,14 +163,14 @@ session_<hashA>.db   session_<hashB>.db   (isolated SQLite)
 
 | Route | Method | Auth / CSRF | Description |
 |---|---|---|---|
-| `/` | `GET` | Public | Interactive ORM Workbench console |
+| `/` | `GET` | Public | Interactive QuerySet console |
 | `/reset/` | `POST` | CSRF required | Reset current session & recreate clean SQLite DB (`GET` → `405`) |
 | `/api/save_models/` | `POST` | CSRF required | Validate, compile, and persist custom models for the current session |
 | `/api/execute/` | `POST` | CSRF required | Execute ORM query/code in isolated worker and return output + SQL |
 | `/document/` | `GET` | Public | Built-in Django ORM documentation guide |
 | `/contact/` | `GET` | Public | Contact & feedback form |
 | `/contact/api/submit/` | `POST` | CSRF required | Validate & email contact form submission (rate-limited) |
-| `/about/` | `GET` | Public | About ORM Workbench |
+| `/about/` | `GET` | Public | About QuerySet |
 | `/privacy-policy/` | `GET` | Public | Privacy Policy (includes future AdSense disclosure) |
 | `/terms/` | `GET` | Public | Terms and Conditions |
 | `/sitemap.xml` | `GET` | Public | XML sitemap of public informational pages |
@@ -182,7 +182,7 @@ session_<hashA>.db   session_<hashB>.db   (isolated SQLite)
 # 📁 Project Structure
 
 ```text
-orm_workbench/
+queryset/
 ├── manage.py
 ├── requirements.txt
 ├── .env.example                      # Template environment variables
@@ -256,8 +256,8 @@ orm_workbench/
 ## 1. Install
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/orm-workbench.git
-cd orm_workbench
+git clone https://github.com/YOUR_USERNAME/queryset.git
+cd queryset
 python3 -m venv venv
 source venv/bin/activate      # Linux/macOS (Windows: venv\Scripts\activate)
 pip install -r requirements.txt
@@ -368,7 +368,7 @@ CONTACT_EMAIL=contact.ormworkbench@gmail.com
 1. Sign in to `contact.ormworkbench@gmail.com`.
 2. Go to **Google Account → Security** and enable **2-Step Verification**.
 3. Open **Security → App passwords** (or search `"App passwords"` in Account settings).
-4. Create an app password named `ORM Workbench` and copy the 16-character password (remove spaces).
+4. Create an app password named `QuerySet` and copy the 16-character password (remove spaces).
 5. Paste it into `.env` as `EMAIL_HOST_PASSWORD` and restart the server.
 
 ### Testing Locally Without SMTP
@@ -441,7 +441,7 @@ Coverage includes:
 <p align="center">
   <img
     src="https://res.cloudinary.com/xpehvn66/image/upload/v1786135608/Screenshot_From_2026-08-08_02-13-53_zefyyg.png"
-    alt="ORM Workbench Compiler"
+    alt="QuerySet Compiler"
     width="100%"
   >
 </p>
@@ -449,7 +449,7 @@ Coverage includes:
 <p align="center">
   <img
     src="https://res.cloudinary.com/xpehvn66/image/upload/v1786135800/Screenshot_From_2026-08-08_02-19-07_jxdwhr.png"
-    alt="ORM Workbench Compiler"
+    alt="QuerySet Compiler"
     width="100%"
   >
 </p>

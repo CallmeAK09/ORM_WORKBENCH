@@ -4,7 +4,7 @@
 - **Date:** 2026-12-30
 
 ## Context
-ORM Workbench lets anonymous users create custom Django models and mutate default `Author`, `Book`, and `Library` tables without registration. Sharing one database caused cross-user data corruption and model collisions.
+QuerySet lets anonymous users create custom Django models and mutate default `Author`, `Book`, and `Library` tables without registration. Sharing one database caused cross-user data corruption and model collisions.
 
 ## Decision
 Use a dedicated SQLite database per Django browser session stored at `SESSION_DB_DIR/session_<sha256[:32]>/session.db` with `0700`/`0600` permissions, while keeping Django framework state (`django_session`, `auth`, `admin`) in `DATABASES["default"]`. Route compiler models via a `ContextVar`-backed `SessionDatabaseRouter`.

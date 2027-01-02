@@ -1,8 +1,8 @@
-# Database Design — ORM Workbench
+# Database Design — QuerySet
 
 ## 1. Dual-Database Architecture
 
-ORM Workbench separates framework state from user playground state:
+QuerySet separates framework state from user playground state:
 
 | Store | Engine | Location / Config | Purpose |
 |---|---|---|---|
