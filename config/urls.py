@@ -19,4 +19,5 @@ urlpatterns = [
     path("terms/", site_views.terms_view, name="terms"),
     path("sitemap.xml", sitemap, {"sitemaps": sitemaps}, name="sitemap"),
     path("robots.txt", site_views.robots_txt_view, name="robots_txt"),
+    path("health/", site_views.health_view, name="health"),
 ]

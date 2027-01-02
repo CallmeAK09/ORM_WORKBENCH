@@ -47,6 +47,7 @@ INSTALLED_APPS = DJANGO_APPS + LOCAL_APPS
 # ---------------------------------------------------------------------------
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "config.middleware.SecurityHeadersMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -146,8 +147,9 @@ CONTACT_RATE_LIMIT_WINDOW_SECONDS = config(
 )
 
 # ---------------------------------------------------------------------------
-# Compiler Sandbox Resource Limits
+# Compiler Sandbox Resource Limits & Rate Limiting
 # ---------------------------------------------------------------------------
+SANDBOX_BACKEND = config("SANDBOX_BACKEND", default="auto")  # auto | bwrap | subprocess
 SANDBOX_TIMEOUT_SECONDS = config("SANDBOX_TIMEOUT_SECONDS", default=5.0, cast=float)
 SANDBOX_CPU_LIMIT_SECONDS = config("SANDBOX_CPU_LIMIT_SECONDS", default=4, cast=int)
 SANDBOX_MEMORY_LIMIT_BYTES = config(
@@ -162,6 +164,33 @@ SANDBOX_FSIZE_LIMIT_BYTES = config(
 )
 SANDBOX_NOFILE_LIMIT = config("SANDBOX_NOFILE_LIMIT", default=64, cast=int)
 SANDBOX_MAX_OUTPUT_BYTES = config("SANDBOX_MAX_OUTPUT_BYTES", default=100_000, cast=int)
+SANDBOX_MAX_RESULT_ROWS = config("SANDBOX_MAX_RESULT_ROWS", default=200, cast=int)
+SANDBOX_MAX_DB_SIZE_BYTES = config(
+    "SANDBOX_MAX_DB_SIZE_BYTES",
+    default=10 * 1024 * 1024,
+    cast=int,
+)
+SANDBOX_TMPFS_SIZE_BYTES = config(
+    "SANDBOX_TMPFS_SIZE_BYTES",
+    default=16 * 1024 * 1024,
+    cast=int,
+)
+SANDBOX_MAX_CONCURRENT_EXECUTIONS = config(
+    "SANDBOX_MAX_CONCURRENT_EXECUTIONS",
+    default=4,
+    cast=int,
+)
+SESSION_CLEANUP_GRACE_SECONDS = config(
+    "SESSION_CLEANUP_GRACE_SECONDS",
+    default=60,
+    cast=int,
+)
+COMPILER_RATE_LIMIT_MAX = config("COMPILER_RATE_LIMIT_MAX", default=60, cast=int)
+COMPILER_RATE_LIMIT_WINDOW_SECONDS = config(
+    "COMPILER_RATE_LIMIT_WINDOW_SECONDS",
+    default=60,
+    cast=int,
+)
 
 # ---------------------------------------------------------------------------
 # Future Google AdSense (disabled by default)
@@ -174,15 +203,60 @@ ADSENSE_SLOT_ARTICLE = config("ADSENSE_SLOT_ARTICLE", default="").strip()
 ADSENSE_SLOT_SIDEBAR = config("ADSENSE_SLOT_SIDEBAR", default="").strip()
 
 # ---------------------------------------------------------------------------
-# Security
+# Security & Request Limits
 # ---------------------------------------------------------------------------
+DATA_UPLOAD_MAX_MEMORY_SIZE = config("DATA_UPLOAD_MAX_MEMORY_SIZE", default=262_144, cast=int)
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
+# Keep CSRF_COOKIE_HTTPONLY False so existing console JS can read csrftoken cookie
+CSRF_COOKIE_HTTPONLY = False
 CSRF_COOKIE_SAMESITE = "Lax"
 X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 
 if not DEBUG:
     SESSION_COOKIE_SECURE = config("SESSION_COOKIE_SECURE", default=True, cast=bool)
     CSRF_COOKIE_SECURE = config("CSRF_COOKIE_SECURE", default=True, cast=bool)
     SECURE_SSL_REDIRECT = config("SECURE_SSL_REDIRECT", default=True, cast=bool)
+    SECURE_HSTS_SECONDS = config("SECURE_HSTS_SECONDS", default=31536000, cast=int)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = config(
+        "SECURE_HSTS_INCLUDE_SUBDOMAINS", default=True, cast=bool
+    )
+    SECURE_HSTS_PRELOAD = config("SECURE_HSTS_PRELOAD", default=True, cast=bool)
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "standard": {
+            "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "standard",
+        },
+    },
+    "loggers": {
+        "django": {
+            "handlers": ["console"],
+            "level": config("DJANGO_LOG_LEVEL", default="WARNING"),
+            "propagate": False,
+        },
+        "applications": {
+            "handlers": ["console"],
+            "level": config("APP_LOG_LEVEL", default="INFO"),
+            "propagate": False,
+        },
+        "config": {
+            "handlers": ["console"],
+            "level": config("APP_LOG_LEVEL", default="INFO"),
+            "propagate": False,
+        },
+    },
+}

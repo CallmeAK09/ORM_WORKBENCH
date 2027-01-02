@@ -179,6 +179,20 @@ class ContactFormTests(TestCase):
         )
         self.assertEqual(list_json.status_code, 400)
 
+        bad_ct = self.client.post(
+            self.submit_url,
+            data=json.dumps(self.valid_payload),
+            content_type="text/plain",
+        )
+        self.assertEqual(bad_ct.status_code, 415)
+
+        huge_body = self.client.post(
+            self.submit_url,
+            data=json.dumps(dict(self.valid_payload, message="x" * 20_000)),
+            content_type="application/json",
+        )
+        self.assertEqual(huge_body.status_code, 413)
+
     def test_console_backend_supported_for_local_testing(self):
         with override_settings(
             EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend"

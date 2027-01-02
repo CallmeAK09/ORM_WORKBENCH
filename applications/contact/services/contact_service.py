@@ -25,6 +25,7 @@ MAX_NAME_LENGTH = 100
 MAX_EMAIL_LENGTH = 254
 MAX_SUBJECT_LENGTH = 150
 MAX_MESSAGE_LENGTH = 5000
+MAX_CONTACT_REQUEST_BYTES = 16_384
 
 
 def _contains_control_chars(value: str) -> bool:
@@ -179,6 +180,19 @@ def submit_contact_service(request) -> JsonResponse:
         return JsonResponse(
             {"status": "error", "message": "Method not allowed."},
             status=405,
+        )
+
+    content_type = (request.content_type or "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        return JsonResponse(
+            {"status": "error", "message": "Content-Type must be application/json."},
+            status=415,
+        )
+
+    if len(request.body) > MAX_CONTACT_REQUEST_BYTES:
+        return JsonResponse(
+            {"status": "error", "message": "Request body exceeds maximum allowed size."},
+            status=413,
         )
 
     try:
