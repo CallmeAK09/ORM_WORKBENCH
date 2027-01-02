@@ -150,9 +150,9 @@ def send_contact_email(payload: dict) -> None:
         or recipient
     )
 
-    email_subject = f"[ORM Workbench] {payload['category']} – {payload['subject']}"
+    email_subject = f"[QuerySet] {payload['category']} – {payload['subject']}"
     email_body = (
-        "New contact form submission from ORM Workbench:\n\n"
+        "New contact form submission from QuerySet:\n\n"
         f"Name: {payload['name']}\n"
         f"Email: {payload['email']}\n"
         f"Category: {payload['category']}\n"

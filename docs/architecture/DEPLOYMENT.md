@@ -1,4 +1,4 @@
-# Deployment Architecture — ORM Workbench
+# Deployment Architecture — QuerySet
 
 ## 1. Local Development
 
@@ -42,10 +42,10 @@ Gunicorn (non-root OS user `ormwb`)
 ```env
 DEBUG=False
 SECRET_KEY=<64+ char random secret>
-ALLOWED_HOSTS=ormworkbench.example.com
-CSRF_TRUSTED_ORIGINS=https://ormworkbench.example.com
+ALLOWED_HOSTS=queryset.example.com
+CSRF_TRUSTED_ORIGINS=https://queryset.example.com
 DATABASE_URL=postgresql://user:pass@host:5432/dbname?sslmode=require
-SESSION_DB_DIR=/var/lib/ormworkbench/session_database
+SESSION_DB_DIR=/var/lib/queryset/session_database
 SANDBOX_BACKEND=bwrap
 EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
 EMAIL_HOST=smtp.gmail.com

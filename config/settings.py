@@ -121,6 +121,7 @@ USE_TZ = True
 # Static Files
 # ---------------------------------------------------------------------------
 STATIC_URL = config("STATIC_URL", default="/static/")
+STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # ---------------------------------------------------------------------------

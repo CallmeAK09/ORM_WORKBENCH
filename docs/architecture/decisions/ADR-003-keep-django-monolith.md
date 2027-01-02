@@ -4,7 +4,7 @@
 - **Date:** 2026-12-31
 
 ## Context
-ORM Workbench serves an HTML/CSS/Vanilla JS interface, Django ORM playground, documentation guide, contact form, and legal pages.
+QuerySet serves an HTML/CSS/Vanilla JS interface, Django ORM playground, documentation guide, contact form, and legal pages.
 
 ## Decision
 Keep the single Django application monolith with thin views and dedicated service modules instead of migrating to React, FastAPI, or microservices.

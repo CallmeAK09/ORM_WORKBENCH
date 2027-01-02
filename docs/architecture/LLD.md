@@ -1,4 +1,4 @@
-# Low-Level Design (LLD) — ORM Workbench
+# Low-Level Design (LLD) — QuerySet
 
 ## 1. Module Structure
 

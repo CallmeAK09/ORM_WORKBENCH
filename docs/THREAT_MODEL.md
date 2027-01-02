@@ -1,4 +1,4 @@
-# Threat Model — ORM Workbench
+# Threat Model — QuerySet
 
 ## 1. Assets
 1. Server credentials & secrets (`SECRET_KEY`, `DATABASE_URL`, `EMAIL_HOST_PASSWORD`).

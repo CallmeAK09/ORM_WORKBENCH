@@ -1,4 +1,4 @@
-# Security Architecture — ORM Workbench
+# Security Architecture — QuerySet
 
 ## 1. Assets
 - Host secrets: `SECRET_KEY`, `DATABASE_URL`, `EMAIL_HOST_PASSWORD`, environment variables.

@@ -1,4 +1,4 @@
-# Production Readiness Assessment — ORM Workbench
+# Production Readiness Assessment — QuerySet
 
 **Assessment Date:** 2026-12-31
 **Branch:** `feat/security`

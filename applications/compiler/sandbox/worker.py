@@ -145,7 +145,7 @@ def _configure_minimal_django(db_path: str) -> None:
         return
 
     settings.configure(
-        SECRET_KEY="orm-workbench-sandbox-worker",
+        SECRET_KEY="queryset-sandbox-worker",
         DEBUG=False,
         INSTALLED_APPS=["applications.compiler.apps.CompilerConfig"],
         DATABASES={

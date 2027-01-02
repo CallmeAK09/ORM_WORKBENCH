@@ -35,12 +35,12 @@ class WebsitePagesSeoAndAdsenseTests(TestCase):
 
     def test_public_pages_render_with_seo_footer_and_no_ads(self):
         pages = (
-            ("compiler", "ORM Workbench — Interactive Django ORM Console"),
-            ("documentation", "ORM Documentation — ORM Workbench"),
-            ("about", "About — ORM Workbench"),
-            ("contact", "Contact — ORM Workbench"),
-            ("privacy_policy", "Privacy Policy — ORM Workbench"),
-            ("terms", "Terms and Conditions — ORM Workbench"),
+            ("compiler", "QuerySet — Interactive Django ORM Console"),
+            ("documentation", "ORM Documentation — QuerySet"),
+            ("about", "About — QuerySet"),
+            ("contact", "Contact — QuerySet"),
+            ("privacy_policy", "Privacy Policy — QuerySet"),
+            ("terms", "Terms and Conditions — QuerySet"),
         )
         seen_titles = set()
         for url_name, expected_title in pages:

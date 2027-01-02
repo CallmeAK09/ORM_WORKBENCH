@@ -1,4 +1,4 @@
-# Cybersecurity Threat Assessment — ORM Workbench
+# Cybersecurity Threat Assessment — QuerySet
 
 **Branch:** `feat/security`
 **Assessment Date:** 2026-12-31
@@ -11,7 +11,7 @@
 
 ## 1. Executive Summary
 
-ORM Workbench's **Bubblewrap OS-level isolation boundary (`bwrap --unshare-all`) held strongly** against every probe: host `.env`, `config/settings.py`, `/etc/passwd`, `/home`, sibling session databases, inherited file descriptors, and network interfaces were all inaccessible inside the sandbox worker.
+QuerySet's **Bubblewrap OS-level isolation boundary (`bwrap --unshare-all`) held strongly** against every probe: host `.env`, `config/settings.py`, `/etc/passwd`, `/home`, sibling session databases, inherited file descriptors, and network interfaces were all inaccessible inside the sandbox worker.
 
 However, adversarial testing uncovered **a Critical Python-layer sandbox escape** (`from django.db.models.functions.mixins import sys` → `sys.modules['subprocess'].check_output(...)` achieving arbitrary command execution inside the worker, and **full host RCE** if the `subprocess` fallback is ever used), along with **three High-severity findings** (`RawSQL` arbitrary SQL expressions, nested-class bypass of `inject_app_label()` / reserved `db_table` checks, and `/sandbox_db` disk quota bypass via arbitrary files created from the sandbox escape) plus **multi-worker production gaps** and **missing CI security scanners**.
 
@@ -238,5 +238,5 @@ However, adversarial testing uncovered **a Critical Python-layer sandbox escape*
 - **CSRF, `415`/`413`, `escapeHtml()`, `X-Frame-Options: DENY`, `nosniff`, and fail-closed `SANDBOX_BACKEND=bwrap`** all passed earlier independent verification and remain intact.
 
 ## 6. Overall Security Readiness Assessment
-**Not ready for unrestricted public multi-tenant launch until P0 (`CYB-01`, `CYB-04`, `CYB-06`) and P1 (`CYB-02`, `CYB-03`, `CYB-05`) are remediated and CI security scans (`pip-audit`, `bandit`, `semgrep`, `gitleaks`, ZAP staging scan) are completed.** Bubblewrap successfully contained the CYB-01 exploit from the host, which demonstrates strong defense in depth — fixing the Python allowlist and multi-worker infrastructure controls will bring ORM Workbench to a solid production posture for an interactive educational developer tool.
+**Not ready for unrestricted public multi-tenant launch until P0 (`CYB-01`, `CYB-04`, `CYB-06`) and P1 (`CYB-02`, `CYB-03`, `CYB-05`) are remediated and CI security scans (`pip-audit`, `bandit`, `semgrep`, `gitleaks`, ZAP staging scan) are completed.** Bubblewrap successfully contained the CYB-01 exploit from the host, which demonstrates strong defense in depth — fixing the Python allowlist and multi-worker infrastructure controls will bring QuerySet to a solid production posture for an interactive educational developer tool.
 

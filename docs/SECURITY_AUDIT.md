@@ -1,4 +1,4 @@
-# Security Audit Report — ORM Workbench
+# Security Audit Report — QuerySet
 
 **Branch:** `feat/security`
 **Audit Date:** 2026-12-31
