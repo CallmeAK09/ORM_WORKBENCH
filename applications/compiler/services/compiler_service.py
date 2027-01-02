@@ -1,6 +1,9 @@
+import hashlib
 import json
 import logging
 
+from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 
@@ -21,6 +24,35 @@ from applications.compiler.sandbox.validator import (
 
 logger = logging.getLogger(__name__)
 
+MAX_REQUEST_BODY_BYTES = 100_000
+
+
+def _client_rate_key(request) -> str:
+    ip = (request.META.get("REMOTE_ADDR") or "unknown").strip()
+    digest = hashlib.sha256(ip.encode("utf-8")).hexdigest()[:24]
+    return f"compiler_rl:{digest}"
+
+
+def _check_and_increment_rate_limit(request) -> bool:
+    """
+    Per-IP rate limiting (independent of session key so creating new browser
+    sessions cannot bypass execution quotas). Returns True if allowed.
+    """
+    max_requests = int(getattr(settings, "COMPILER_RATE_LIMIT_MAX", 60))
+    window_seconds = int(getattr(settings, "COMPILER_RATE_LIMIT_WINDOW_SECONDS", 60))
+    if max_requests <= 0 or window_seconds <= 0:
+        return True
+
+    key = _client_rate_key(request)
+    if cache.add(key, 1, timeout=window_seconds):
+        return True
+    try:
+        count = cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, timeout=window_seconds)
+        return True
+    return count <= max_requests
+
 
 def clear_custom_models(app_label=None):
     """
@@ -33,6 +65,19 @@ def clear_custom_models(app_label=None):
 
 
 def _parse_json_code(request, field_name, empty_message):
+    content_type = (request.content_type or "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        return None, JsonResponse(
+            {'status': 'error', 'output': 'Content-Type must be application/json.'},
+            status=415,
+        )
+
+    if len(request.body) > MAX_REQUEST_BODY_BYTES:
+        return None, JsonResponse(
+            {'status': 'error', 'output': 'Request body exceeds maximum allowed size.'},
+            status=413,
+        )
+
     try:
         data = json.loads(request.body)
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -69,6 +114,12 @@ def _format_user_error(exc):
 def save_model_service(request):
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'Invalid method'}, status=405)
+
+    if not _check_and_increment_rate_limit(request):
+        return JsonResponse(
+            {'status': 'error', 'output': 'Too many requests. Please wait a moment and try again.'},
+            status=429,
+        )
 
     raw_models_code, err_response = _parse_json_code(
         request, 'models_code', 'Model code cannot be empty.'
@@ -108,6 +159,12 @@ def save_model_service(request):
 def execute_query_service(request):
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'Invalid method'}, status=405)
+
+    if not _check_and_increment_rate_limit(request):
+        return JsonResponse(
+            {'status': 'error', 'output': 'Too many requests. Please wait a moment and try again.'},
+            status=429,
+        )
 
     query_code, err_response = _parse_json_code(
         request, 'query', 'Query cannot be empty.'

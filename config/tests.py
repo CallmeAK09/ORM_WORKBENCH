@@ -128,3 +128,33 @@ class WebsitePagesSeoAndAdsenseTests(TestCase):
             comp_html = self.client.get(reverse("compiler")).content.decode("utf-8")
             self.assertNotIn('class="orm-ad-slot', comp_html)
 
+    def test_health_endpoint_and_security_headers(self):
+        resp = self.client.get(reverse("health"))
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["status"], "ok")
+        self.assertEqual(data["database"], "ok")
+        self.assertEqual(data["session_storage"], "ok")
+        self.assertIn(data["sandbox_backend"], ("bwrap", "subprocess"))
+
+        # Must not leak paths or secrets
+        raw = resp.content.decode("utf-8")
+        self.assertNotIn("/", raw)
+        self.assertNotIn("SECRET_KEY", raw)
+
+        # Security headers set on normal responses
+        page = self.client.get(reverse("about"))
+        self.assertIn("Content-Security-Policy", page)
+        self.assertIn("object-src 'none'", page["Content-Security-Policy"])
+        self.assertIn("frame-ancestors 'none'", page["Content-Security-Policy"])
+        self.assertEqual(page["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(page["X-Frame-Options"], "DENY")
+        self.assertIn("Permissions-Policy", page)
+        self.assertIn("Referrer-Policy", page)
+        # AdSense hosts must NOT appear in CSP while disabled
+        self.assertNotIn("googlesyndication.com", page["Content-Security-Policy"])
+
+        with override_settings(ADSENSE_ENABLED=True, ADSENSE_PUBLISHER_ID="ca-pub-test"):
+            ads_page = self.client.get(reverse("about"))
+            self.assertIn("googlesyndication.com", ads_page["Content-Security-Policy"])
+

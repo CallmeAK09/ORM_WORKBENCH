@@ -8,12 +8,12 @@ It communicates strictly via JSON over stdin/stdout and never loads config.setti
 """
 
 import ast
+import contextlib
+import contextvars
 import json
-import os
 import sqlite3
 import sys
 
-# Ensure project root is importable (passed via PYTHONPATH by runner.py)
 _REAL_STDOUT = sys.stdout
 _REAL_STDERR = sys.stderr
 
@@ -35,11 +35,107 @@ _EXPECTED_USER_ERRORS = (
     MemoryError,
 )
 
+# Enforced across ALL QuerySet evaluation paths during user-code execution
+_qs_limit_active: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "sandbox_qs_limit_active", default=None
+)
+_qs_guards_installed = False
+
+
+def _install_queryset_guards() -> None:
+    """
+    Wrap QuerySet._fetch_all and QuerySet.iterator so list(qs), iteration,
+    comprehensions, values(), values_list(), and iterator() cannot materialize
+    more than `max_result_rows` rows in user code.
+    """
+    global _qs_guards_installed
+    if _qs_guards_installed:
+        return
+
+    from django.db.models.query import QuerySet
+
+    original_fetch_all = QuerySet._fetch_all
+    original_iterator = QuerySet.iterator
+
+    def _guarded_fetch_all(self):
+        limit = _qs_limit_active.get()
+        if limit is not None and self._result_cache is None:
+            # Fetch at most limit + 1 rows to detect overflow without loading the whole table
+            qs_check = self._chain()
+            if qs_check.query.high_mark is None or qs_check.query.high_mark > limit + 1:
+                qs_check.query.set_limits(high=limit + 1)
+            rows = list(qs_check._iterable_class(qs_check))
+            if len(rows) > limit:
+                raise ValueError(
+                    f"Query result limit exceeded (max {limit} rows). Use slicing (e.g., [:{limit}]) or filters."
+                )
+            self._result_cache = rows
+            if self._prefetch_related_lookups and not self._prefetch_done:
+                self._prefetch_related_objects()
+            return
+        return original_fetch_all(self)
+
+    def _guarded_iterator(self, chunk_size=None):
+        limit = _qs_limit_active.get()
+        if limit is None:
+            yield from original_iterator(self, chunk_size=chunk_size)
+            return
+        count = 0
+        for obj in original_iterator(self, chunk_size=chunk_size):
+            count += 1
+            if count > limit:
+                raise ValueError(
+                    f"Query result limit exceeded (max {limit} rows). Use slicing (e.g., [:{limit}]) or filters."
+                )
+            yield obj
+
+    QuerySet._fetch_all = _guarded_fetch_all
+    QuerySet.iterator = _guarded_iterator
+    _qs_guards_installed = True
+
+
+@contextlib.contextmanager
+def _queryset_row_limit(max_rows: int | None):
+    _install_queryset_guards()
+    token = _qs_limit_active.set(max_rows)
+    try:
+        yield
+    finally:
+        _qs_limit_active.reset(token)
+
 
 def _sqlite_authorizer(action_code, arg1, arg2, db_name, trigger_name):
     if action_code in _DENIED_SQLITE_ACTIONS:
         return sqlite3.SQLITE_DENY
     return sqlite3.SQLITE_OK
+
+
+def _apply_sqlite_quotas(conn, max_db_size_bytes: int) -> None:
+    """
+    Enforce hard SQLite storage quotas via PRAGMAs BEFORE enabling the SQLite
+    authorizer that blocks PRAGMAs from user code.
+    """
+    if max_db_size_bytes <= 0:
+        return
+
+    conn.ensure_connection()
+    with conn.cursor() as cursor:
+        cursor.execute("PRAGMA page_size;")
+        row = cursor.fetchone()
+        page_size = int(row[0]) if row and row[0] else 4096
+
+        cursor.execute("PRAGMA page_count;")
+        page_row = cursor.fetchone()
+        current_pages = int(page_row[0]) if page_row and page_row[0] else 1
+
+        max_pages = max(1, max_db_size_bytes // page_size)
+        # Keep SQLite temp tables/sorts in RAM (bounded by RLIMIT_AS) so disk isn't bypassed
+        cursor.execute("PRAGMA temp_store = MEMORY;")
+        # Bound journal file retention size
+        journal_limit = min(max_db_size_bytes, 2 * 1024 * 1024)
+        cursor.execute(f"PRAGMA journal_size_limit = {int(journal_limit)};")
+        # Only set max_page_count >= current_pages so SQLite enforces the hard cap cleanly
+        cursor.execute(f"PRAGMA max_page_count = {max(current_pages, max_pages)};")
 
 
 def _configure_minimal_django(db_path: str) -> None:
@@ -131,6 +227,8 @@ def _format_error(exc: Exception) -> str:
         return format_validation_error(exc)
     if isinstance(exc, MemoryError):
         return "Execution stopped: memory limit exceeded."
+    if isinstance(exc, DatabaseError) and "database or disk is full" in str(exc).lower():
+        return "Execution stopped: session database storage limit exceeded."
     if isinstance(
         exc,
         (
@@ -174,6 +272,10 @@ def _handle_request(payload: dict) -> dict:
     old_models_code = payload.get("old_models_code") or ""
     query_code = payload.get("query_code") or ""
     max_output_bytes = int(payload.get("max_output_bytes") or 100_000)
+    max_result_rows = int(payload.get("max_result_rows") or 200)
+    max_db_size_bytes = int(payload.get("max_db_size_bytes") or 10 * 1024 * 1024)
+
+    _apply_sqlite_quotas(connection, max_db_size_bytes)
 
     env = _build_env(connection)
 
@@ -268,13 +370,21 @@ def _handle_request(payload: dict) -> dict:
         output_buffer = LimitedStringIO(max_output_bytes)
         _set_authorizer(connection, True)
         try:
-            with enforce_validation(), capture_stdout(output_buffer):
+            with enforce_validation(), capture_stdout(output_buffer), _queryset_row_limit(max_result_rows):
                 try:
                     result = eval(scoped_query_code, env)
                     if result is not None:
                         if hasattr(result, "_fetch_all"):
-                            list(result)
-                        print(result)
+                            # Bare QuerySet preview: slice & truncate instead of failing hard
+                            with _queryset_row_limit(None):
+                                items = list(result[: max_result_rows + 1])
+                                if len(items) > max_result_rows:
+                                    print(items[:max_result_rows])
+                                    print(f"... [result truncated to {max_result_rows} rows]")
+                                else:
+                                    print(result)
+                        else:
+                            print(result)
                 except SyntaxError:
                     exec(scoped_query_code, env)
         finally:

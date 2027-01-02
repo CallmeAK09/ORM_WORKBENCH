@@ -52,6 +52,8 @@ class SessionDatabaseIsolationMixin:
 
     def setUp(self):
         super().setUp()
+        from django.core.cache import cache
+        cache.clear()
         self._tmp_dir = tempfile.TemporaryDirectory()
         self._override = override_settings(SESSION_DB_DIR=Path(self._tmp_dir.name))
         self._override.enable()
@@ -108,10 +110,14 @@ class SessionDatabaseIsolationTests(SessionDatabaseIsolationMixin, TestCase):
         self.assertNotEqual(path_a, path_b)
         self.assertTrue(path_a.exists())
         self.assertTrue(path_b.exists())
-        # Raw session key must never appear in the filename
-        self.assertNotIn(key_a, path_a.name)
-        self.assertNotIn(key_b, path_b.name)
-        self.assertEqual(path_a.parent, Path(self._tmp_dir.name).resolve())
+        # Raw session key must never appear in the directory or file path
+        self.assertNotIn(key_a, str(path_a))
+        self.assertNotIn(key_b, str(path_b))
+        self.assertEqual(path_a.parent.parent, Path(self._tmp_dir.name).resolve())
+        self.assertEqual(path_a.name, "session.db")
+        # Restrictive POSIX permissions on session dir (0700) and DB file (0600)
+        self.assertEqual(path_a.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(path_a.stat().st_mode & 0o777, 0o600)
 
         # Default database config must remain untouched
         self.assertNotIn(get_session_alias(key_a), settings.DATABASES)
@@ -716,6 +722,300 @@ class SessionDatabaseIsolationTests(SessionDatabaseIsolationMixin, TestCase):
         self.assertEqual(res["status"], "success")
         self.assertIn("Central Library", res["output"])
         self.assertIn("--- Generated SQL ---", res["output"])
+
+    def test_security_blocks_introspection_and_db_compiler_escapes(self):
+        client = self._new_client()
+        snippets = (
+            "Author.objects.all().query.get_compiler('default')",
+            "Author.mro()",
+            "((x for x in range(1))).gi_frame",
+            "Author.objects.create.f_globals",
+        )
+        for snippet in snippets:
+            res = self._execute(client, snippet)
+            self.assertEqual(res["status"], "error", f"Not blocked: {snippet}")
+            self.assertIn("Security error", res["output"])
+
+    def test_api_enforces_content_type_body_limit_and_rate_limit(self):
+        from django.core.cache import cache
+
+        client = self._new_client()
+        # Wrong Content-Type rejected with 415
+        bad_ct = client.post(
+            reverse("execute_query"),
+            data='{"query": "Author.objects.count()"}',
+            content_type="text/plain",
+        )
+        self.assertEqual(bad_ct.status_code, 415)
+
+        # Oversized body rejected with 413 before JSON parsing
+        huge = client.post(
+            reverse("execute_query"),
+            data=json.dumps({"query": "x = '" + ("a" * 105_000) + "'"}),
+            content_type="application/json",
+        )
+        self.assertEqual(huge.status_code, 413)
+
+        # Per-IP rate limit blocks flooding even across NEW browser sessions
+        cache.clear()
+        with override_settings(COMPILER_RATE_LIMIT_MAX=2, COMPILER_RATE_LIMIT_WINDOW_SECONDS=60):
+            c1 = self._new_client()
+            c2 = self._new_client()
+            c3 = self._new_client()
+            self.assertEqual(
+                c1.post(reverse("execute_query"), data=json.dumps({"query": "1+1"}), content_type="application/json").status_code,
+                200,
+            )
+            self.assertEqual(
+                c2.post(reverse("execute_query"), data=json.dumps({"query": "1+1"}), content_type="application/json").status_code,
+                200,
+            )
+            blocked = c3.post(
+                reverse("execute_query"),
+                data=json.dumps({"query": "1+1"}),
+                content_type="application/json",
+            )
+            self.assertEqual(blocked.status_code, 429)
+        cache.clear()
+
+    def test_symlink_attack_rejected_and_legacy_file_cleaned(self):
+        from applications.compiler.services.session_db import SessionDatabaseError
+
+        fake_key = "symlink_test_session_key"
+        alias = get_session_alias(fake_key)
+        outside = Path(self._tmp_dir.name) / "outside_target.db"
+        outside.write_bytes(b"do-not-touch")
+        symlink_dir = Path(self._tmp_dir.name) / alias
+        symlink_dir.symlink_to(outside)
+
+        with self.assertRaises(SessionDatabaseError):
+            with session_db_context(fake_key):
+                pass
+
+        # Target outside symlink must never be deleted by cleanup
+        result = cleanup_expired_session_dbs()
+        self.assertTrue(outside.exists())
+        self.assertTrue(any(e["file"] == alias for e in result["errors"]))
+
+        # Legacy flat session_<digest>.db file is still cleaned safely
+        legacy_key = "legacy_flat_session_key"
+        legacy_file = Path(self._tmp_dir.name) / f"{get_session_alias(legacy_key)}.db"
+        legacy_file.write_bytes(b"old-flat-db")
+        res_legacy = cleanup_expired_session_dbs()
+        self.assertFalse(legacy_file.exists())
+        self.assertIn(legacy_file.name, res_legacy["deleted_files"])
+
+    def test_db_size_quota_and_result_row_truncation(self):
+        client = self._new_client()
+        with override_settings(SANDBOX_MAX_DB_SIZE_BYTES=1024):
+            res = self._execute(client, "Author.objects.count()")
+            self.assertEqual(res["status"], "error")
+            self.assertIn("storage limit", res["output"].lower())
+
+        # Truncate large QuerySet results cleanly
+        with override_settings(SANDBOX_MAX_RESULT_ROWS=2):
+            res = self._execute(client, "Author.objects.order_by('id')")
+            self.assertEqual(res["status"], "success")
+            self.assertIn("truncated to 2 rows", res["output"].lower())
+
+    def test_bwrap_namespace_isolation_hides_host_and_other_sessions(self):
+        from applications.compiler.sandbox.runner import get_sandbox_backend, is_bwrap_available
+
+        if not is_bwrap_available():
+            self.skipTest("Bubblewrap not available on this host")
+
+        self.assertEqual(get_sandbox_backend(), "bwrap")
+        client = self._new_client()
+        # Verify legitimate ORM works under Bubblewrap
+        res = self._execute(client, "Author.objects.count()")
+        self.assertEqual(res["status"], "success")
+        self.assertTrue(res["output"].startswith("5"))
+
+        # Verify inside actual bwrap worker: no .env, no /etc/passwd, no config/, no sibling DBs, no network
+        import json as _json
+        import subprocess as _sp
+        import sys as _sys
+        from applications.compiler.sandbox.runner import _build_bwrap_command
+
+        client_other = self._new_client()
+        db_a = get_session_db_path(client.session.session_key)
+        db_b = get_session_db_path(client_other.session.session_key)
+
+        cmd = _build_bwrap_command(db_a)
+        # Replace worker script args with a safe read-only isolation probe
+        cmd = cmd[:-2] + [
+            "-c",
+            (
+                "import json, os, socket; "
+                "env_path = " + repr(str(Path(settings.BASE_DIR) / ".env")) + "; "
+                "cfg_path = " + repr(str(Path(settings.BASE_DIR) / "config" / "settings.py")) + "; "
+                "other_db = " + repr(str(db_b)) + "; "
+                "net_blocked = False\n"
+                "try:\n"
+                "    s = socket.create_connection(('1.1.1.1', 53), timeout=1)\n"
+                "    s.close()\n"
+                "except OSError:\n"
+                "    net_blocked = True\n"
+                "root_w = False\n"
+                "try:\n"
+                "    open('/root_probe', 'w').write('x')\n"
+                "    root_w = True\n"
+                "except OSError:\n"
+                "    pass\n"
+                "tmp_overflow = False\n"
+                "print(json.dumps({"
+                "'env_exists': os.path.exists(env_path), "
+                "'cfg_exists': os.path.exists(cfg_path), "
+                "'etc_passwd_exists': os.path.exists('/etc/passwd'), "
+                "'home_exists': os.path.exists('/home'), "
+                "'opt_venv_exists': os.path.exists('/opt/venv/bin/python'), "
+                "'root_writable': root_w, "
+                "'other_db_exists': os.path.exists(other_db), "
+                "'own_db_mounted': os.path.exists('/sandbox_db/session.db'), "
+                "'secret_in_env': 'SECRET_KEY' in os.environ, "
+                "'db_url_in_env': 'DATABASE_URL' in os.environ, "
+                "'net_blocked': net_blocked"
+                "}))"
+            ),
+        ]
+        probe = _sp.run(cmd, capture_output=True, text=True, timeout=5)
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        data = _json.loads(probe.stdout)
+        self.assertFalse(data["env_exists"])
+        self.assertFalse(data["cfg_exists"])
+        self.assertFalse(data["etc_passwd_exists"])
+        self.assertFalse(data["home_exists"])
+        self.assertTrue(data["opt_venv_exists"])
+        self.assertFalse(data["root_writable"])
+        self.assertFalse(data["other_db_exists"])
+        self.assertTrue(data["own_db_mounted"])
+        self.assertFalse(data["secret_in_env"])
+        self.assertFalse(data["db_url_in_env"])
+        self.assertTrue(data["net_blocked"])
+
+        # Verify /tmp is bounded via --size
+        tmp_cmd = _build_bwrap_command(db_a, tmpfs_size_bytes=1024 * 1024)
+        tmp_cmd = tmp_cmd[:-2] + [
+            "-c",
+            (
+                "try:\n"
+                "    with open('/tmp/big', 'wb') as f:\n"
+                "        f.write(b'x' * (2 * 1024 * 1024))\n"
+                "    print('WROTE_TOO_MUCH')\n"
+                "except OSError:\n"
+                "    print('BOUNDED_OK')\n"
+            ),
+        ]
+        tmp_probe = _sp.run(tmp_cmd, capture_output=True, text=True, timeout=5)
+        self.assertEqual(tmp_probe.returncode, 0, tmp_probe.stderr)
+        self.assertIn("BOUNDED_OK", tmp_probe.stdout)
+
+    def test_sqlite_max_page_count_blocks_single_shot_quota_bypass(self):
+        from applications.compiler.services.session_db import get_session_db_total_size
+
+        client = self._new_client()
+        db_path = get_session_db_path(client.session.session_key)
+        quota = 128 * 1024  # 128 KB (larger than ~49 KB fresh seeded DB)
+        self.assertLess(get_session_db_total_size(db_path), quota)
+
+        with override_settings(SANDBOX_MAX_DB_SIZE_BYTES=quota):
+            res = self._execute(
+                client,
+                "Author.objects.bulk_create([Author(name='X', email=f'q{i}@example.com', bio='B'*2000) for i in range(250)])",
+            )
+            self.assertEqual(res["status"], "error")
+            self.assertIn("storage limit", res["output"].lower())
+
+        # Database must remain within quota after failed transaction rollback
+        self.assertLessEqual(get_session_db_total_size(db_path), quota + 4096)
+        self.assertTrue(self._execute(client, "Author.objects.count()")["output"].startswith("5"))
+
+    def test_queryset_row_limit_enforced_across_all_evaluation_paths(self):
+        client = self._new_client()
+        setup = self._execute(
+            client,
+            "Author.objects.bulk_create([Author(name=f'A{i}', email=f'a{i}@example.com') for i in range(20)])",
+        )
+        self.assertEqual(setup["status"], "success")
+
+        with override_settings(SANDBOX_MAX_RESULT_ROWS=5):
+            # Normal queries within the limit continue to work
+            ok_slice = self._execute(client, "len(list(Author.objects.all()[:5]))")
+            self.assertEqual(ok_slice["status"], "success")
+            self.assertTrue(ok_slice["output"].startswith("5"))
+
+            # count() / aggregate() continue to work on full table
+            ok_count = self._execute(client, "Author.objects.count()")
+            self.assertEqual(ok_count["status"], "success")
+            self.assertTrue(ok_count["output"].startswith("25"))
+
+            # Direct bare QuerySet preview truncates cleanly
+            direct = self._execute(client, "Author.objects.order_by('id')")
+            self.assertEqual(direct["status"], "success")
+            self.assertIn("truncated to 5 rows", direct["output"].lower())
+
+            # All other evaluation paths must be blocked by SANDBOX_MAX_RESULT_ROWS
+            bypass_snippets = (
+                "list(Author.objects.all())",
+                "tuple(Author.objects.all())",
+                "[a.name for a in Author.objects.all()]",
+                "list(Author.objects.values('id', 'name'))",
+                "list(Author.objects.values_list('name', flat=True))",
+                "list(Author.objects.iterator())",
+                "for a in Author.objects.all():\n    pass",
+            )
+            for snippet in bypass_snippets:
+                res = self._execute(client, snippet)
+                self.assertEqual(res["status"], "error", f"Row limit bypassed by: {snippet}")
+                self.assertIn("result limit exceeded", res["output"].lower(), res["output"])
+
+    def test_cross_process_flock_protects_active_session_from_cleanup(self):
+        import os as _os
+        import subprocess as _sp
+        import sys as _sys
+
+        key = "cross_proc_lock_key"
+        with session_db_context(key) as sdb:
+            self.assertTrue(sdb.db_path.exists())
+            # Run a separate OS process attempting cleanup while this process holds flock
+            script = (
+                "import json, os, pathlib, sys\n"
+                f"sys.path.insert(0, {str(settings.BASE_DIR)!r})\n"
+                "os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')\n"
+                "import django\n"
+                "django.setup()\n"
+                "from django.test import override_settings\n"
+                "from applications.compiler.services.session_db import cleanup_expired_session_dbs\n"
+                f"with override_settings(SESSION_DB_DIR=pathlib.Path({str(self._tmp_dir.name)!r}), SESSION_CLEANUP_GRACE_SECONDS=0):\n"
+                "    print(json.dumps(cleanup_expired_session_dbs()))\n"
+            )
+            env = dict(_os.environ)
+            env["DATABASE_URL"] = "sqlite:///:memory:"
+            # Use a fresh sqlite temp file for Django Session query inside child
+            with tempfile.NamedTemporaryFile(suffix=".sqlite3") as tmp_main:
+                env["DATABASE_URL"] = f"sqlite:///{tmp_main.name}"
+                # Migrate tiny temp main DB before running cleanup
+                prep = _sp.run(
+                    [_sys.executable, "manage.py", "migrate", "sessions", "--noinput"],
+                    env=env, capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual(prep.returncode, 0, prep.stderr)
+                child = _sp.run(
+                    [_sys.executable, "-c", script],
+                    env=env, capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual(child.returncode, 0, child.stderr)
+                import json as _json
+                res = _json.loads(child.stdout.strip().splitlines()[-1])
+                self.assertIn(get_session_db_filename(key), res["kept_files"])
+                self.assertNotIn(get_session_db_filename(key), res["deleted_files"])
+                self.assertTrue(sdb.db_path.exists())
+
+        # Once flock is released, cleanup removes the session directory
+        with override_settings(SESSION_CLEANUP_GRACE_SECONDS=0):
+            after = cleanup_expired_session_dbs()
+        self.assertIn(get_session_db_filename(key), after["deleted_files"])
+        self.assertFalse(get_session_db_path(key).exists())
 
 
 class SessionDatabaseConcurrencyTests(SessionDatabaseIsolationMixin, TransactionTestCase):

@@ -10,9 +10,18 @@ BANNED_FUNCTIONS = frozenset({
 })
 
 BANNED_ATTRIBUTES = frozenset({
+    # Database & sandbox escape vectors
     'using', 'raw', 'extra', 'cursor', 'execute', 'executemany',
     'executescript', 'schema_editor', 'connections', 'settings_dict',
-    'save_base', 'format', 'format_map',
+    'save_base', 'get_compiler', 'set_authorizer', 'load_extension',
+    'enable_load_extension', 'create_function', 'create_aggregate',
+    'create_collation',
+    # String format dunder traversal
+    'format', 'format_map',
+    # Frame, generator, coroutine, traceback & MRO introspection
+    'f_globals', 'f_builtins', 'f_locals', 'f_back', 'f_code',
+    'gi_frame', 'gi_code', 'cr_frame', 'cr_code', 'ag_frame', 'ag_code',
+    'tb_frame', 'tb_next', 'func_globals', 'im_func', 'mro',
 })
 
 ALLOWED_IMPORT_PREFIXES = (

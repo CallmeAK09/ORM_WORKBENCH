@@ -1080,20 +1080,26 @@ textarea.code-editor:focus {
 
   /* ── Fetch helper ── */
   async function apiFetch(url, body) {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
-      body: JSON.stringify(body)
-    });
-    const ct = res.headers.get('content-type') || '';
-    if (!ct.includes('application/json')) {
-      const text = await res.text();
-      return { ok: false, status: res.status, data: {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
+        body: JSON.stringify(body)
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        return { ok: false, status: res.status, data: {
+          status: 'error',
+          output: `Request failed (HTTP ${res.status}). Please refresh the page and try again.`
+        }};
+      }
+      return { ok: res.ok, status: res.status, data: await res.json() };
+    } catch (err) {
+      return { ok: false, status: 0, data: {
         status: 'error',
-        output: `HTTP ${res.status} — server returned non-JSON.\n\nTip: Check view returns JsonResponse.\n\n` + text.substring(0, 400)
+        output: 'Network error while contacting the server. Please check your connection and try again.'
       }};
     }
-    return { ok: res.ok, status: res.status, data: await res.json() };
   }
 
   /* ── Terminal ── */
@@ -1107,7 +1113,7 @@ textarea.code-editor:focus {
     term.appendChild(span);
     term.appendChild(document.createTextNode('\n'));
 
-    if (typeSpeed > 0) {
+    if (typeSpeed > 0 && msg.length <= 250) {
       let i = 0;
       const timer = setInterval(() => {
         if (i < msg.length) {
@@ -1221,37 +1227,55 @@ textarea.code-editor:focus {
 
   /* ── Save Models ── */
   const saveModelsBtn = document.getElementById('saveModelsBtn');
+  let isSavingModels = false;
   saveModelsBtn.onclick = async () => {
+    if (isSavingModels) return;
     const code = document.getElementById('models-editor').value.trim();
     if (!code) { termLog('Nothing to save.', 't-warn'); return; }
+    isSavingModels = true;
+    saveModelsBtn.disabled = true;
     saveModelsBtn.classList.add('running'); saveModelsBtn.textContent = '⟳ Saving…';
     termSet('<span class="t-info">Validating and saving models...</span>');
-    const { data } = await apiFetch("{% url 'save_models' %}", { models_code: code });
-    saveModelsBtn.classList.remove('running'); saveModelsBtn.textContent = '✓ Save Models';
-    if (data.status === 'success') {
-      termSet(''); termLog('[OK] ' + (data.message || 'Models saved successfully.'), 't-ok');
-      if (data.tables_data) renderTables(data.tables_data);
-    } else {
-      termSet(''); termLog('[ERROR] ' + (data.output || data.message || 'Unknown error.'), 't-error');
+    try {
+      const { data } = await apiFetch("{% url 'save_models' %}", { models_code: code });
+      if (data.status === 'success') {
+        termSet(''); termLog('[OK] ' + (data.message || 'Models saved successfully.'), 't-ok');
+        if (data.tables_data) renderTables(data.tables_data);
+      } else {
+        termSet(''); termLog('[ERROR] ' + (data.output || data.message || 'Unknown error.'), 't-error');
+      }
+    } finally {
+      isSavingModels = false;
+      saveModelsBtn.disabled = false;
+      saveModelsBtn.classList.remove('running'); saveModelsBtn.textContent = '✓ Save Models';
     }
   };
 
   /* ── Run Query ── */
   const runBtn = document.getElementById('runBtn');
+  let isRunningQuery = false;
   runBtn.onclick = async () => {
+    if (isRunningQuery) return;
     const query = document.getElementById('query-editor').value.trim();
     if (!query) { termLog('No query to run.', 't-warn'); return; }
+    isRunningQuery = true;
+    runBtn.disabled = true;
     runBtn.classList.add('running'); runBtn.textContent = '⟳ Running…';
     termSet('<span class="t-info">Executing query...</span>');
-    const { data } = await apiFetch("{% url 'execute_query' %}", { query });
-    runBtn.classList.remove('running'); runBtn.textContent = '▶ Run Query';
-    if (data.status === 'success') {
-      termSet('');
-      const output = data.output || 'Query executed — no output.';
-      termLog(output, 't-ok', 30);
-      if (data.tables_data) renderTables(data.tables_data);
-    } else {
-      termSet(''); termLog(data.output || data.message || 'Unknown error.', 't-error');
+    try {
+      const { data } = await apiFetch("{% url 'execute_query' %}", { query });
+      if (data.status === 'success') {
+        termSet('');
+        const output = data.output || 'Query executed — no output.';
+        termLog(output, 't-ok', 15);
+        if (data.tables_data) renderTables(data.tables_data);
+      } else {
+        termSet(''); termLog(data.output || data.message || 'Unknown error.', 't-error');
+      }
+    } finally {
+      isRunningQuery = false;
+      runBtn.disabled = false;
+      runBtn.classList.remove('running'); runBtn.textContent = '▶ Run Query';
     }
   };
 
